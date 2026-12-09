@@ -158,6 +158,7 @@ fun BrowserScreen(
     val tab = store.selectedTab
     val fullscreen = store.fullscreen
     val inPip = store.inPip
+    val customTab = store.customTabActive
     val splitTab = store.tabs.firstOrNull { it.id == store.splitTabId && it.id != tab?.id }
     val shieldOn = settings.adBlock
     val showStart = tab == null || tab.isBlank || tab.showHome
@@ -376,6 +377,7 @@ fun BrowserScreen(
             showSidebar -> showSidebar = false
             fullscreen -> store.exitFullscreen()
             splitTab != null -> store.clearSplit()
+            customTab -> { store.closeCustomTab(); activity?.finish() }
             store.goBack() -> Unit
             else -> activity?.moveTaskToBack(true)
         }
@@ -416,7 +418,7 @@ fun BrowserScreen(
         }
 
         // 2. Start page for blank tabs / empty workspaces.
-        AnimatedVisibility(showStart && !inPip && splitTab == null, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
+        AnimatedVisibility(showStart && !inPip && splitTab == null && !customTab, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
             StartPage(
                 store = store,
                 blockedTotal = settings.blockedTotal,
@@ -441,7 +443,7 @@ fun BrowserScreen(
         }
 
         // 4. Dock / find bar.
-        if (!fullscreen && !inPip) {
+        if (!fullscreen && !inPip && !customTab) {
             val hiddenPx = with(density) { (BAR_HEIGHT + 24.dp).roundToPx() + navInset.getBottom(this) }
             Box(
                 Modifier.align(Alignment.BottomCenter)

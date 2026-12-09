@@ -133,6 +133,7 @@ dependencies {
 
     implementation(libs.geckoview)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.media)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

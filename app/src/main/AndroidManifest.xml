@@ -59,6 +59,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Custom Tabs provider: other apps can open pages in a chromeless Zuno tab. -->
+        <service
+            android:name=".customtabs.ZunoCustomTabsService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.support.customtabs.action.CustomTabsService" />
+            </intent-filter>
+        </service>
+
         <!-- Keeps web audio/video playing with the app in the background; media notification + lock-screen controls. -->
         <service
             android:name=".media.MediaPlaybackService"

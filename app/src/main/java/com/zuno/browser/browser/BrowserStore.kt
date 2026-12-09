@@ -401,6 +401,37 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         pane?.session?.let { if (!MediaHub.isPlaying(it)) it.setActive(false) }
     }
 
+    /** True while the activity is showing a Custom Tab (chromeless single-tab mode). */
+    var customTabActive by mutableStateOf(false)
+    private var customTabRef: Tab? = null
+
+    /** Opens (or reuses) the single Custom Tab session for [url] and selects it. */
+    fun openCustomTab(url: String): Tab {
+        val existing = customTabRef?.takeIf { tabs.contains(it) }
+        val tab = existing ?: Tab(workspaceId = activeWorkspaceId, url = url, external = true).also {
+            customTabRef = it
+            tabs.add(it)
+        }
+        customTabActive = true
+        if (existing == null) {
+            ensureSession(tab)
+        } else {
+            tab.url = url
+            tab.session?.loadUri(url) ?: ensureSession(tab)
+        }
+        selectTab(tab)
+        scheduleSave()
+        return tab
+    }
+
+    /** Leaves Custom Tab mode, closing its tab and session. */
+    fun closeCustomTab() {
+        val tab = customTabRef ?: run { customTabActive = false; return }
+        customTabRef = null
+        customTabActive = false
+        if (tabs.contains(tab)) closeTab(tab)
+    }
+
     /** Closes every other tab in [tab]'s group (workspace / essentials / private), keeping [tab]. */
     fun closeOthers(tab: Tab) {
         val siblings = when {

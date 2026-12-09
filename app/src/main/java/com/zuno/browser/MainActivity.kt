@@ -85,8 +85,17 @@ class MainActivity : ComponentActivity() {
         intent ?: return
         val store = app.store
         if (intent.getStringExtra("open_downloads") != null) store.openDownloadsCounter++
+        val isCustomTab = androidx.browser.customtabs.CustomTabsSessionToken.getSessionTokenFromIntent(intent) != null
         when (intent.action) {
-            Intent.ACTION_VIEW -> intent.dataString?.let { store.newTab(it, external = true) }
+            Intent.ACTION_MAIN -> store.customTabActive = false
+            Intent.ACTION_VIEW -> intent.dataString?.let { url ->
+                if (isCustomTab) {
+                    store.openCustomTab(url)
+                } else {
+                    store.customTabActive = false
+                    store.newTab(url, external = true)
+                }
+            }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->
                 val url = Regex("https?://\\S+").find(text)?.value
                 store.submit(url ?: text, newTab = true)
