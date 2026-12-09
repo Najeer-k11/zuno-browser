@@ -66,6 +66,7 @@ import com.zuno.browser.browser.BrowserStore
 import com.zuno.browser.browser.Tab
 import com.zuno.browser.browser.Workspace
 import com.zuno.browser.data.BrowserSettings
+import androidx.compose.material.icons.outlined.Extension
 import com.zuno.browser.engine.GeckoEngine
 import com.zuno.browser.ui.BigActionButton
 import com.zuno.browser.ui.glass
@@ -109,6 +110,7 @@ fun BrowserScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var showSiteInfo by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
     var revealOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     val reveal = remember { Animatable(1f) }
     var seenPrivate by remember { mutableStateOf(store.privateMode) }
@@ -119,6 +121,9 @@ fun BrowserScreen(
         reveal.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
     }
     var showSettings by remember { mutableStateOf(false) }
+    var libraryOpen by remember { mutableStateOf(false) }
+    var libraryInitial by remember { mutableStateOf(LibraryTab.BOOKMARKS) }
+    fun openLibrary(t: LibraryTab) { libraryInitial = t; libraryOpen = true }
     var tabActions by remember { mutableStateOf<Tab?>(null) }
     var wsEdit by remember { mutableStateOf<WorkspaceEdit?>(null) }
     var finding by remember { mutableStateOf(false) }
@@ -178,6 +183,32 @@ fun BrowserScreen(
 
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { store.messages.collect { snackbar.showSnackbar(it) } }
+
+    // One-time suggestion to add uBlock Origin: Zuno Shield only covers common ad networks.
+    var showUboPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(settings.uboPrompted) {
+        if (settings.uboPrompted) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500)
+        GeckoEngine.listUserExtensions { list ->
+            if (list.any { it.id == GeckoEngine.UBO_ID }) onUpdate { it.copy(uboPrompted = true) } else showUboPrompt = true
+        }
+    }
+    if (showUboPrompt) {
+        val close = { showUboPrompt = false; onUpdate { it.copy(uboPrompted = true) } }
+        com.zuno.browser.ui.ExpressiveDialog(
+            onDismiss = close,
+            title = "Block more ads",
+            icon = androidx.compose.material.icons.Icons.Outlined.Extension,
+            text = "Zuno Shield blocks common ad networks. For the strongest blocking of in-page ads, pop-ups and video ads, add uBlock Origin, the free open-source blocker from Mozilla's add-on store. You can remove it any time in Settings.",
+            confirmLabel = "Add uBlock Origin",
+            onConfirm = {
+                close()
+                store.message("Installing uBlock Origin…")
+                GeckoEngine.installUBlockOrigin { r -> store.message(r.fold({ "$it installed" }, { "Couldn't install: ${it.message}" })) }
+            },
+            dismissLabel = "Not now",
+        )
+    }
 
     // GeckoView instance (kept for the life of the screen).
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
@@ -242,6 +273,7 @@ fun BrowserScreen(
     BackHandler {
         when {
             showSiteInfo -> showSiteInfo = false
+            libraryOpen -> libraryOpen = false
             showSettings -> showSettings = false
             searchOpen -> searchOpen = false
             finding -> { finding = false; tab?.let { store.clearFind(it) } }
@@ -343,11 +375,11 @@ fun BrowserScreen(
             }
         }
 
-        // 5. Snackbars sit above the dock.
+        // 5. Toasts (glass pills, see ZunoToast) sit above the dock.
         SnackbarHost(
             snackbar,
-            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = BAR_RESERVE + 8.dp, start = 16.dp, end = 16.dp),
-        )
+            Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = BAR_RESERVE + 10.dp, start = 16.dp, end = 16.dp),
+        ) { data -> ZunoToast(data.visuals.message) }
 
         // 6. Zen sidebar.
         SidebarOverlay(
@@ -363,6 +395,7 @@ fun BrowserScreen(
                 onEditWorkspace = { wsEdit = WorkspaceEdit(it) },
                 onSettings = { showSettings = true },
                 onPrivateChipAt = { revealOrigin = it },
+                onLibrary = { openLibrary(LibraryTab.BOOKMARKS) },
             )
         }
 
@@ -393,7 +426,16 @@ fun BrowserScreen(
             enter = slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it },
             exit = slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it },
         ) {
-            SettingsScreen(store, settings, onUpdate, onBack = { showSettings = false })
+            SettingsScreen(store, settings, onUpdate, onBack = { showSettings = false }, onOpenLibrary = { openLibrary(it) })
+        }
+
+        // 9. Library slides in from the right, like Settings.
+        AnimatedVisibility(
+            libraryOpen,
+            enter = slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it },
+            exit = slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it },
+        ) {
+            LibraryScreen(store, initial = libraryInitial, onBack = { libraryOpen = false })
         }
     }
 
@@ -406,8 +448,10 @@ fun BrowserScreen(
             onToggleShieldForSite = { tab?.let { toggleShieldForSite(it) } },
             onFind = { showMenu = false; findQuery = ""; findResult = 0 to 0; finding = true },
             onSettings = { showMenu = false; showSettings = true },
+            onDownloads = { showMenu = false; showDownloads = true },
             onNewPrivate = { showMenu = false; store.switchPrivateMode(!store.privateMode) },
             onDismiss = { showMenu = false },
+            onLibrary = { showMenu = false; openLibrary(it) },
         )
     }
     if (showSiteInfo && tab != null) {
@@ -420,6 +464,7 @@ fun BrowserScreen(
             onDismiss = { showSiteInfo = false },
         )
     }
+    if (showDownloads) DownloadsSheet(store) { showDownloads = false }
     tabActions?.let { t -> TabActionsSheet(store, t) { tabActions = null } }
     wsEdit?.let { e ->
         WorkspaceSheet(

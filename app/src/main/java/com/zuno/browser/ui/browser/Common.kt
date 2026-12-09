@@ -78,7 +78,7 @@ fun HeroShapes(outer: Dp, inner: Dp, content: @Composable () -> Unit) {
 
 /** Square-ish quick action used in rows inside sheets (Back, Forward, Reload, Share…). */
 @Composable
-fun ActionTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+fun ActionTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, enabled: Boolean = true, active: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     val cs = MaterialTheme.colorScheme
     val bg = when {
@@ -92,7 +92,7 @@ fun ActionTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, 
         else -> cs.onSurface
     }
     Column(
-        modifier.clip(shape).background(bg).luminousElasticClickable(enabled = enabled, shape = shape, maxStretchPercent = .05f, onClick = onClick)
+        modifier.clip(shape).background(bg).luminousElasticClickable(enabled = enabled, shape = shape, maxStretchPercent = .05f, onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

@@ -47,6 +47,8 @@ data class BrowserSettings(
     val allowlist: Set<String> = emptySet(),
     val blockedTotal: Long = 0,
     val onboarded: Boolean = false,
+    /** The one-time "add uBlock Origin" suggestion has been shown (or uBO was already there). */
+    val uboPrompted: Boolean = false,
 )
 
 class SettingsRepository(private val context: Context) {
@@ -67,6 +69,7 @@ class SettingsRepository(private val context: Context) {
         val allow = stringSetPreferencesKey("allowlist")
         val blocked = longPreferencesKey("blocked_total")
         val onboarded = booleanPreferencesKey("onboarded")
+        val uboPrompted = booleanPreferencesKey("ubo_prompted")
     }
 
     val settings: Flow<BrowserSettings> = context.dataStore.data.map { p -> p.toSettings() }
@@ -90,6 +93,7 @@ class SettingsRepository(private val context: Context) {
         allowlist = this[K.allow] ?: emptySet(),
         blockedTotal = this[K.blocked] ?: 0L,
         onboarded = this[K.onboarded] ?: false,
+        uboPrompted = this[K.uboPrompted] ?: false,
     )
 
     suspend fun update(transform: (BrowserSettings) -> BrowserSettings) {
@@ -111,6 +115,7 @@ class SettingsRepository(private val context: Context) {
             p[K.allow] = s.allowlist
             p[K.blocked] = s.blockedTotal
             p[K.onboarded] = s.onboarded
+            p[K.uboPrompted] = s.uboPrompted
         }
     }
 

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Search
@@ -148,9 +149,12 @@ fun SearchOverlay(
         val matchingTabs = if (q.isEmpty()) emptyList() else store.tabs.filter { t ->
             t !== editing && !t.isBlank && t.private == store.privateMode && (t.title.contains(q, true) || t.url.contains(q, true))
         }.take(4)
+        val matchingBookmarks = if (q.isEmpty() || store.privateMode) emptyList() else store.bookmarks.filter { b ->
+            b.title.contains(q, true) || b.url.contains(q, true)
+        }.take(4)
         val matchingHistory = if (store.privateMode) emptyList() else (if (q.isEmpty()) store.history.take(12) else store.history.filter { h ->
             h.url.contains(q, true) || h.title.contains(q, true)
-        }.take(8)).filter { h -> matchingTabs.none { it.url == h.url } }
+        }.take(8)).filter { h -> matchingTabs.none { it.url == h.url } && matchingBookmarks.none { it.url == h.url } }
         val direct = if (q.isNotEmpty()) resolveInput(q) { "" }.takeIf { it.isNotBlank() } else null
 
         LazyColumn(
@@ -164,6 +168,12 @@ fun SearchOverlay(
                 }
                 item(key = "search") {
                     SuggestionRow(Icons.Outlined.Search, q, "Search with ${engine.label}", strong = direct == null, onFill = null) { go(engine.url(q)) }
+                }
+            }
+            if (matchingBookmarks.isNotEmpty()) {
+                item(key = "marksHeader") { SectionLabel("Bookmarks") }
+                items(matchingBookmarks, key = { "b" + it.id }) { b ->
+                    SuggestionRow(Icons.Outlined.BookmarkBorder, b.title.ifBlank { b.url }, hostOf(b.url), strong = false, onFill = null) { go(b.url) }
                 }
             }
             if (matchingTabs.isNotEmpty()) {

@@ -1,15 +1,9 @@
 package com.zuno.browser.browser
 
 import android.content.ActivityNotFoundException
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import android.webkit.MimeTypeMap
-import android.webkit.URLUtil
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -49,10 +42,16 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val file = File(context.filesDir, "tabs.json")
     private val historyFile = File(context.filesDir, "history.json")
+    private val bookmarksFile = File(context.filesDir, "bookmarks.json")
+    private val closedFile = File(context.filesDir, "closed.json")
 
     val workspaces = mutableStateListOf<Workspace>()
     val tabs = mutableStateListOf<Tab>()
     val history = mutableStateListOf<HistoryEntry>()
+    val bookmarks = mutableStateListOf<BookmarkEntry>()
+    /** Recently closed tabs, most recent first; reopenable from the library. */
+    val closedTabs = mutableStateListOf<ClosedTab>()
+    val downloads = Downloads(context, scope) { message(it) }
 
     var activeWorkspaceId by mutableStateOf("")
         private set
@@ -127,10 +126,21 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         GeckoEngine.onShieldReady = { tabs.forEach { t -> t.session?.let { attachShield(t, it) } } }
     }
 
+    private var settingsApplied = false
+
     fun updateSettings(s: BrowserSettings) {
         val allowChanged = s.allowlist != settings.allowlist
+        val jsChanged = settingsApplied && s.javaScript != settings.javaScript
         settings = s
+        settingsApplied = true
         if (allowChanged) tabs.forEach { t -> t.session?.settings?.useTrackingProtection = !isAllowlisted(t.url) }
+        // The JavaScript switch only affects documents loaded after it flips; pages already open
+        // (and back/forward cache entries) keep the old behaviour until reloaded. Reload live tabs
+        // so the change is visible immediately (background tabs playing media are left alone).
+        if (jsChanged) tabs.forEach { t ->
+            val ses = t.session ?: return@forEach
+            if (!t.isBlank && (t.id == selectedTabId || !MediaHub.isPlaying(ses))) ses.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+        }
     }
 
     fun isAllowlisted(url: String): Boolean {
@@ -172,6 +182,21 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 for (i in 0 until a.length()) history += HistoryEntry.fromJson(a.getJSONObject(i))
             }
         }
+        runCatching {
+            if (bookmarksFile.exists()) {
+                val a = JSONArray(bookmarksFile.readText())
+                for (i in 0 until a.length()) bookmarks += BookmarkEntry.fromJson(a.getJSONObject(i))
+            }
+        }
+        runCatching {
+            if (closedFile.exists()) {
+                val a = JSONArray(closedFile.readText())
+                for (i in 0 until a.length()) closedTabs += ClosedTab.fromJson(a.getJSONObject(i))
+            }
+        }
+        // Closed tabs pointing at a deleted workspace land in the active one.
+        closedTabs.filter { c -> workspaces.none { it.id == c.workspaceId } }
+            .forEach { closedTabs[closedTabs.indexOf(it)] = it.copy(workspaceId = activeWorkspaceId) }
     }
 
     fun scheduleSave() {
@@ -190,12 +215,16 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             .put("selected", selectedTab?.takeIf { !it.private }?.id ?: "")
             .put("last", JSONObject().apply { lastSelected.forEach { (k, v) -> put(k, v ?: "") } })
         val hist = JSONArray(history.take(500).map { it.toJson() })
+        val marks = JSONArray(bookmarks.map { it.toJson() })
+        val closed = JSONArray(closedTabs.take(MAX_CLOSED).map { it.toJson() })
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val tmp = File(file.parentFile, "tabs.json.tmp")
                 tmp.writeText(root.toString())
                 tmp.renameTo(file)
                 historyFile.writeText(hist.toString())
+                bookmarksFile.writeText(marks.toString())
+                closedFile.writeText(closed.toString())
             }
         }
     }
@@ -244,6 +273,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     }
 
     fun closeTab(tab: Tab) {
+        if (!tab.private && !tab.isBlank) recordClosed(tab)
         val wasSelected = tab.id == selectedTabId
         val siblings = when { tab.private -> privateTabs; tab.essential -> essentials; else -> tabsIn(tab.workspaceId) }
         val index = siblings.indexOf(tab)
@@ -427,6 +457,98 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         scheduleSave()
     }
 
+    fun deleteHistoryEntry(entry: HistoryEntry) {
+        history.remove(entry)
+        scheduleSave()
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Bookmarks
+    // -----------------------------------------------------------------------------------------
+
+    fun bookmarkFor(url: String): BookmarkEntry? = bookmarks.firstOrNull { it.url == url }
+
+    fun isBookmarked(url: String): Boolean = bookmarkFor(url) != null
+
+    /** Toggles the bookmark for [tab]'s page. Returns true when a bookmark was added. */
+    fun toggleBookmark(tab: Tab): Boolean {
+        val existing = bookmarkFor(tab.url) ?: return run {
+            bookmarks.add(0, BookmarkEntry(url = tab.url, title = tab.displayTitle))
+            scheduleSave()
+            true
+        }
+        bookmarks.remove(existing)
+        scheduleSave()
+        return false
+    }
+
+    fun updateBookmark(id: String, title: String, folder: String) {
+        bookmarks.firstOrNull { it.id == id }?.let {
+            it.title = title.trim().ifBlank { hostOf(it.url) }
+            it.folder = folder.trim().ifBlank { "Bookmarks" }
+        }
+        scheduleSave()
+    }
+
+    fun deleteBookmark(id: String) {
+        bookmarks.removeAll { it.id == id }
+        scheduleSave()
+    }
+
+    val bookmarkFolders: List<String> get() = bookmarks.map { it.folder }.distinct().sorted()
+
+    // -----------------------------------------------------------------------------------------
+    // Recently closed tabs
+    // -----------------------------------------------------------------------------------------
+
+    private fun recordClosed(tab: Tab) {
+        closedTabs.add(0, ClosedTab(tab.url, tab.displayTitle, tab.workspaceId, tab.essential, tab.savedState))
+        while (closedTabs.size > MAX_CLOSED) closedTabs.removeAt(closedTabs.lastIndex)
+        scheduleSave()
+    }
+
+    fun restoreClosed(closed: ClosedTab) {
+        closedTabs.remove(closed)
+        val ws = closed.workspaceId.takeIf { id -> workspaces.any { it.id == id } } ?: activeWorkspaceId
+        val tab = Tab(
+            workspaceId = ws,
+            url = closed.url,
+            title = closed.title,
+            essential = closed.essential,
+            savedState = closed.savedState,
+        )
+        tabs.add(tab)
+        selectTab(tab)
+        scheduleSave()
+    }
+
+    fun removeClosed(closed: ClosedTab) {
+        closedTabs.remove(closed)
+        scheduleSave()
+    }
+
+    fun clearClosed() {
+        closedTabs.clear()
+        scheduleSave()
+    }
+
+    /** Shows the start page behind the selected tab (the menu's Home action). */
+    fun goHome() {
+        val tab = selectedTab ?: return
+        if (tab.isBlank || tab.showHome) return
+        tab.showHome = true
+        sessionVersion++
+    }
+
+    /** Jumps within the selected tab's back/forward stack (long-press Back/Forward sheets). */
+    fun goToHistoryIndex(index: Int) {
+        val tab = selectedTab ?: return
+        val current = tab.historyIndex
+        if (current < 0 || index == current || index !in tab.historyStack.indices) return
+        val session = tab.session ?: return
+        repeat(kotlin.math.abs(index - current)) { if (index < current) session.goBack() else session.goForward() }
+    }
+
     fun message(text: String) { _messages.tryEmit(text) }
 
     // -----------------------------------------------------------------------------------------
@@ -544,6 +666,16 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
 
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 val uri = request.uri
+                // Tab-under: a page opens a popup and, without a tap, sends its own tab to an ad
+                // site, so pressing Back later lands on the ad. Block it like Chrome does.
+                if (request.target == GeckoSession.NavigationDelegate.TARGET_WINDOW_CURRENT &&
+                    !request.hasUserGesture && !request.isRedirect &&
+                    System.currentTimeMillis() - tab.popupOpenedAt < TAB_UNDER_WINDOW_MS &&
+                    uri.startsWith("http") && !sameSite(uri, tab.url)
+                ) {
+                    message("Blocked a redirect to ${hostOf(uri)}")
+                    return GeckoResult.deny()
+                }
                 val scheme = uri.substringBefore(':', "").lowercase()
                 if (scheme in INTERNAL_SCHEMES) return null
                 openExternally(uri)
@@ -551,6 +683,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             }
 
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession> {
+                tab.popupOpenedAt = System.currentTimeMillis()
                 val child = newTab(uri, select = false, private = tab.private, parent = tab)
                 val s = GeckoSession(sessionSettings(child))
                 wire(child, s)
@@ -574,7 +707,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             }
             override fun onCloseRequest(session: GeckoSession) { closeTab(tab) }
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { fullscreen = fullScreen }
-            override fun onExternalResponse(session: GeckoSession, response: WebResponse) { download(response) }
+            override fun onExternalResponse(session: GeckoSession, response: WebResponse) { downloads.start(response, tab.private) }
             override fun onCrash(session: GeckoSession) { recover(tab) }
             override fun onKill(session: GeckoSession) { recover(tab) }
             override fun onContextMenu(session: GeckoSession, screenX: Int, screenY: Int, element: GeckoSession.ContentDelegate.ContextElement) {
@@ -596,6 +729,13 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             override fun onContentBlocked(session: GeckoSession, event: ContentBlocking.BlockEvent) {
                 tab.trackersBlocked++
                 countBlocked(1)
+            }
+        }
+
+        session.historyDelegate = object : GeckoSession.HistoryDelegate {
+            override fun onHistoryStateChange(session: GeckoSession, historyList: GeckoSession.HistoryDelegate.HistoryList) {
+                tab.historyIndex = historyList.currentIndex
+                tab.historyStack = historyList.map { it.uri to it.title }
             }
         }
 
@@ -636,40 +776,10 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         }
     }
 
-    /** Streams an external response (download) into the public Downloads folder. */
-    private fun download(response: WebResponse) {
-        val body = response.body ?: return
-        val disposition = response.headers["Content-Disposition"] ?: response.headers["content-disposition"]
-        val mime = (response.headers["Content-Type"] ?: response.headers["content-type"])?.substringBefore(';')?.trim()
-        val name = URLUtil.guessFileName(response.uri, disposition, mime)
-        message("Downloading $name…")
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val values = ContentValues().apply {
-                            put(MediaStore.Downloads.DISPLAY_NAME, name)
-                            put(MediaStore.Downloads.MIME_TYPE, mime ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "")) ?: "application/octet-stream")
-                            put(MediaStore.Downloads.IS_PENDING, 1)
-                        }
-                        val resolver = context.contentResolver
-                        val item = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("insert")
-                        resolver.openOutputStream(item)!!.use { out -> body.use { it.copyTo(out) } }
-                        values.clear()
-                        values.put(MediaStore.Downloads.IS_PENDING, 0)
-                        resolver.update(item, values, null, null)
-                    } else {
-                        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-                        File(dir, name).outputStream().use { out -> body.use { it.copyTo(out) } }
-                    }
-                }.isSuccess
-            }
-            message(if (ok) "Saved $name to Downloads" else "Download failed")
-        }
-    }
-
     companion object {
         const val MAX_LIVE = 5
+        const val MAX_CLOSED = 25
+        private const val TAB_UNDER_WINDOW_MS = 5_000L
         private val INTERNAL_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "resource", "moz-extension", "javascript", "view-source", "chrome")
     }
 }

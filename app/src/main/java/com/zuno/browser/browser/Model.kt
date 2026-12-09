@@ -67,12 +67,17 @@ class Tab(
     /** Trackers blocked by Gecko ETP on the current page. */
     var trackersBlocked by mutableIntStateOf(0)
     var loaded by mutableStateOf(false)
+    /** This tab's own back/forward stack (uri to title), fed by Gecko's HistoryDelegate. */
+    var historyStack by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    var historyIndex by mutableIntStateOf(-1)
     /** Showing the homepage "behind" its first page (after pressing back), like Chrome's new-tab page. */
     var showHome by mutableStateOf(false)
 
     var session: GeckoSession? = null
     var lastActive: Long = System.currentTimeMillis()
     var lastScrollY = 0
+    /** When this tab last opened a popup; guards against tab-under ad redirects. Not persisted. */
+    var popupOpenedAt = 0L
 
     val isBlank get() = url.isBlank() || url == "about:blank"
     val host: String get() = hostOf(url)
@@ -124,9 +129,63 @@ data class HistoryEntry(val url: String, val title: String, val time: Long) {
     }
 }
 
+/** A saved page: the bookmark library's entry. [folder] defaults to "Bookmarks". */
+data class BookmarkEntry(
+    val id: String = UUID.randomUUID().toString(),
+    var url: String,
+    var title: String,
+    var folder: String = "Bookmarks",
+    val created: Long = System.currentTimeMillis(),
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id).put("u", url).put("t", title).put("f", folder).put("ts", created)
+
+    companion object {
+        fun fromJson(o: JSONObject) = BookmarkEntry(
+            id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+            url = o.getString("u"),
+            title = o.optString("t"),
+            folder = o.optString("f").ifBlank { "Bookmarks" },
+            created = o.optLong("ts"),
+        )
+    }
+}
+
+/** Snapshot of a closed tab, kept so the user can reopen it (session state included when present). */
+data class ClosedTab(
+    val url: String,
+    val title: String,
+    val workspaceId: String,
+    val essential: Boolean,
+    val savedState: String?,
+    val time: Long = System.currentTimeMillis(),
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("u", url).put("t", title).put("ws", workspaceId).put("ess", essential)
+        .put("state", savedState ?: JSONObject.NULL).put("ts", time)
+
+    companion object {
+        fun fromJson(o: JSONObject) = ClosedTab(
+            url = o.getString("u"),
+            title = o.optString("t"),
+            workspaceId = o.optString("ws"),
+            essential = o.optBoolean("ess"),
+            savedState = o.optString("state").takeIf { !o.isNull("state") && it.isNotBlank() },
+            time = o.optLong("ts"),
+        )
+    }
+}
+
 fun hostOf(url: String): String = runCatching {
     android.net.Uri.parse(url).host.orEmpty().removePrefix("www.")
 }.getOrDefault("")
+
+/** Rough same-site check: compares the last two labels of each host (www-insensitive). */
+fun sameSite(a: String, b: String): Boolean {
+    fun site(h: String) = h.split('.').takeLast(2).joinToString(".")
+    val ha = hostOf(a); val hb = hostOf(b)
+    return ha.isNotBlank() && site(ha) == site(hb)
+}
 
 /** First visible letter of a host, used for the cookie-shaped site badges. */
 fun monogram(text: String): String =

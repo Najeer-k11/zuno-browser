@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FindInPage
@@ -38,6 +39,9 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zuno.browser.browser.BrowserStore
 import com.zuno.browser.browser.ContextMenuRequest
+import com.zuno.browser.browser.hostOf
 import com.zuno.browser.browser.Tab
 import com.zuno.browser.browser.Workspace
 import com.zuno.browser.ui.BigActionButton
@@ -141,7 +146,7 @@ fun SheetSwitchRow(icon: ImageVector, title: String, subtitle: String?, checked:
 }
 
 @Composable
-private fun SheetBody(content: @Composable () -> Unit) {
+internal fun SheetBody(content: @Composable () -> Unit) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -161,18 +166,23 @@ fun MenuSheet(
     onToggleShieldForSite: () -> Unit,
     onFind: () -> Unit,
     onSettings: () -> Unit,
+    onDownloads: () -> Unit,
     onNewPrivate: () -> Unit,
     onDismiss: () -> Unit,
+    onLibrary: (LibraryTab) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val active = store.downloads.activeCount
+    val downloadsSub = if (active > 0) "$active in progress" else null
     val cs = MaterialTheme.colorScheme
+    var showBackHistory by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = SheetShape) {
         SheetBody {
             if (tab != null && !tab.isBlank) {
                 SiteHeader(tab)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionTile(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.weight(1f), enabled = tab.canGoBack) { store.goBack() }
-                    ActionTile(Icons.AutoMirrored.Outlined.ArrowForward, "Forward", Modifier.weight(1f), enabled = tab.canGoForward) { store.goForward() }
+                    ActionTile(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.weight(1f), enabled = tab.canGoBack || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goBack() }
+                    ActionTile(Icons.AutoMirrored.Outlined.ArrowForward, "Forward", Modifier.weight(1f), enabled = tab.canGoForward || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goForward() }
                     ActionTile(if (tab.loading) Icons.Rounded.Stop else Icons.Outlined.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.weight(1f)) { store.reload(); onDismiss() }
                     ActionTile(Icons.Outlined.Share, "Share", Modifier.weight(1f)) { shareText(context, tab.url, tab.title); onDismiss() }
                 }
@@ -183,13 +193,32 @@ fun MenuSheet(
                     SheetSwitchRow(Icons.Outlined.DesktopWindows, "Desktop site", null, tab.desktop) { store.toggleDesktop(tab) }
                     SettingsDivider()
                     SheetSwitchRow(Icons.Outlined.PushPin, "Pin tab", "Keep it in the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Home, "Home") { showBackHistory = false; onDismiss(); store.goHome() }
                 }
                 SheetGroup {
                     SheetRow(Icons.Outlined.FindInPage, "Find in page") { onFind() }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
+                    if (!tab.private) {
+                        val mark = store.bookmarkFor(tab.url)
+                        SettingsDivider()
+                        SheetRow(
+                            if (mark != null) Icons.Filled.Star else Icons.Outlined.Star,
+                            if (mark != null) "Bookmarked" else "Bookmark",
+                            mark?.folder,
+                        ) {
+                            val added = store.toggleBookmark(tab)
+                            store.message(if (added) "Bookmark saved" else "Bookmark removed")
+                            onDismiss()
+                        }
+                    }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
                     SettingsDivider()
                     SheetSwitchRow(com.zuno.browser.ui.ZunoIcons.Incognito, "Private mode", "Separate tabs, nothing saved", store.privateMode) { onNewPrivate() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Download, "Downloads", downloadsSub) { onDownloads() }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.Settings, "Settings") { onSettings() }
                 }
@@ -198,7 +227,53 @@ fun MenuSheet(
                 SheetGroup {
                     SheetSwitchRow(com.zuno.browser.ui.ZunoIcons.Incognito, "Private mode", "Separate tabs, nothing saved", store.privateMode) { onNewPrivate() }
                     SettingsDivider()
+                    SheetRow(Icons.Outlined.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Download, "Downloads", downloadsSub) { onDownloads() }
+                    SettingsDivider()
                     SheetRow(Icons.Outlined.Settings, "Settings") { onSettings() }
+                }
+            }
+        }
+    }
+    if (showBackHistory && tab != null) {
+        BackHistorySheet(store, tab) { showBackHistory = false; onDismiss() }
+    }
+}
+
+/** Long-press Back/Forward: every page in this tab's stack; tap to jump straight there. */
+@Composable
+private fun BackHistorySheet(store: BrowserStore, tab: Tab, onDone: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = SheetShape) {
+        SheetBody {
+            Text("Page history", style = MaterialTheme.typography.headlineMediumEmphasized, color = cs.onSurface, modifier = Modifier.padding(start = 8.dp))
+            SheetGroup {
+                tab.historyStack.forEachIndexed { i, (url, title) ->
+                    if (i > 0) SettingsDivider()
+                    val host = hostOf(url)
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).elasticClickable {
+                            store.goToHistoryIndex(i)
+                            onDone()
+                        }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SiteBadge(host.ifBlank { title }, 44.dp, selected = i == tab.historyIndex)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                title.ifBlank { host },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (i == tab.historyIndex) cs.primary else cs.onSurface,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(host, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (i == tab.historyIndex) {
+                            Icon(Icons.Rounded.Check, "Current page", tint = cs.primary, modifier = Modifier.size(22.dp))
+                        }
+                    }
                 }
             }
         }

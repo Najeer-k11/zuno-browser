@@ -43,6 +43,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -95,6 +96,7 @@ fun TabSidebar(
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onPrivateChipAt: (androidx.compose.ui.geometry.Offset) -> Unit = {},
+    onLibrary: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val workspaces = store.workspaces
@@ -146,6 +148,8 @@ fun TabSidebar(
                     val n = ws?.let { store.tabsIn(it.id).size } ?: 0
                     Text(if (n == 1) "1 tab" else "$n tabs", style = MaterialTheme.typography.titleSmallEmphasized, color = cs.primary)
                 }
+                RoundTonalButton(Icons.Outlined.BookmarkBorder, "Library", onLibrary)
+                Spacer(Modifier.width(10.dp))
                 RoundTonalButton(Icons.Outlined.Settings, "Settings", onSettings)
             }
 

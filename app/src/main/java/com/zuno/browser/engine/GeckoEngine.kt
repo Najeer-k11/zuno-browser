@@ -31,6 +31,7 @@ object GeckoEngine {
     private const val SHIELD_ID = "shield@zuno.browser"
     private const val SHIELD_URI = "resource://android/assets/zunoblock/"
     const val NATIVE_APP = "zunoshield"
+    const val UBO_ID = "uBlock0@raymondhill.net"
 
     lateinit var runtime: GeckoRuntime
         private set
@@ -99,6 +100,7 @@ object GeckoEngine {
         if (old?.adBlock != settings.adBlock || old.allowlist != settings.allowlist || old.backgroundPlay != settings.backgroundPlay) pushShieldConfig()
     }
 
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
     private fun setCookieBannerMode(on: Boolean) {
         // 1 = reject all, 0 = off. Private-browsing mode follows the same choice.
         val mode = if (on) 1 else 0

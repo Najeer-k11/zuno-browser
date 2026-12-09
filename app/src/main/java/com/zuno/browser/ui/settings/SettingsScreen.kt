@@ -83,7 +83,9 @@ import com.zuno.browser.browser.monogram
 import com.zuno.browser.data.BrowserSettings
 import com.zuno.browser.data.SearchEngine
 import com.zuno.browser.engine.GeckoEngine
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.zuno.browser.ui.ChoiceSheet
+import com.zuno.browser.ui.browser.LibraryTab
 import com.zuno.browser.ui.ExpressiveDialog
 import com.zuno.browser.ui.PalettePickerRow
 import com.zuno.browser.ui.browser.formatCount
@@ -94,7 +96,6 @@ import com.zuno.browser.ui.luminousElasticClickable
 import com.zuno.browser.ui.theme.DarkMode
 import org.mozilla.geckoview.WebExtension
 
-private const val UBO_ID = "uBlock0@raymondhill.net"
 
 /**
  * Zuno's settings: a Shield panel with quick tiles up top, then sections of connected
@@ -106,6 +107,7 @@ fun SettingsScreen(
     settings: BrowserSettings,
     onUpdate: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onBack: () -> Unit,
+    onOpenLibrary: (LibraryTab) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     var enginePicker by remember { mutableStateOf(false) }
@@ -184,12 +186,12 @@ fun SettingsScreen(
                 { NavRow(Icons.Outlined.Search, "Search engine", settings.searchEngine.label) { enginePicker = true } },
                 { ToggleRow(Icons.Outlined.UnfoldLess, "Compact mode", "Bar slides away while you scroll", settings.compactMode) { v -> onUpdate { it.copy(compactMode = v) } } },
                 { ToggleRow(Icons.Outlined.Headphones, "Background play", "Keep music and videos playing when you leave Zuno", settings.backgroundPlay) { v -> onUpdate { it.copy(backgroundPlay = v) } } },
-                { ToggleRow(Icons.Outlined.Code, "JavaScript", "Turn off for a faster, quieter web", settings.javaScript) { v -> onUpdate { it.copy(javaScript = v) } } },
+                { ToggleRow(Icons.Outlined.Code, "JavaScript", if (settings.javaScript) "Needed for videos and most sites" else "Off: videos, menus and many sites won't work", settings.javaScript) { v -> onUpdate { it.copy(javaScript = v) } } },
             )
 
             // Shield extras.
             SectionTitle("Blocking")
-            val ubo = extensions.firstOrNull { it.id == UBO_ID }
+            val ubo = extensions.firstOrNull { it.id == GeckoEngine.UBO_ID }
             val rows = buildList<@Composable () -> Unit> {
                 add { NavRow(Icons.Outlined.Block, "Allowed sites", if (settings.allowlist.isEmpty()) "None" else "${settings.allowlist.size} paused") { allowDialog = true } }
                 add {
@@ -214,7 +216,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                extensions.filter { it.id != UBO_ID }.forEach { ext ->
+                extensions.filter { it.id != GeckoEngine.UBO_ID }.forEach { ext ->
                     add { NavRow(Icons.Outlined.Extension, ext.metaData.name ?: ext.id, "Tap to remove", badge = "On") { GeckoEngine.uninstall(ext) { refresh++ } } }
                 }
             }
@@ -223,7 +225,8 @@ fun SettingsScreen(
             // Data.
             SectionTitle("Data")
             Segments(
-                { NavRow(Icons.Outlined.History, "Clear history", "${store.history.size} entries") { store.clearHistory(); store.message("History cleared") } },
+                { NavRow(Icons.Outlined.BookmarkBorder, "Bookmarks", "${store.bookmarks.size} saved") { onOpenLibrary(LibraryTab.BOOKMARKS) } },
+                { NavRow(Icons.Outlined.History, "History", "${store.history.size} entries") { onOpenLibrary(LibraryTab.HISTORY) } },
                 { NavRow(Icons.Outlined.DeleteSweep, "Clear browsing data", "Cookies, cache and site storage", danger = true) { clearDialog = true } },
             )
 

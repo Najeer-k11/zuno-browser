@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pre-Android 10 downloads live in the app's external Downloads dir; shared via FileProvider. -->
+<paths>
+    <external-files-path name="downloads" path="Download/" />
+    <files-path name="files" path="." />
+</paths>

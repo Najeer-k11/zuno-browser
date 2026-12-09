@@ -138,12 +138,20 @@ class MediaPlaybackService : Service() {
         if (np.playing) {
             val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
             runCatching { ServiceCompat.startForeground(this, NOTIF_ID, notification, type); foreground = true }
-                .onFailure { runCatching { NotificationManagerCompat.from(this).notify(NOTIF_ID, notification) } }
+                .onFailure { postNotification(notification) }
         } else {
             // Paused: drop foreground (lets the system reclaim us) but keep the controls visible.
             if (foreground) { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH); foreground = false }
-            runCatching { NotificationManagerCompat.from(this).notify(NOTIF_ID, notification) }
+            postNotification(notification)
         }
+    }
+
+    /** Posts the controls notification only when allowed (POST_NOTIFICATIONS on Android 13+). */
+    private fun postNotification(notification: android.app.Notification) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        runCatching { NotificationManagerCompat.from(this).notify(NOTIF_ID, notification) }
     }
 
     private fun shutdown() {
