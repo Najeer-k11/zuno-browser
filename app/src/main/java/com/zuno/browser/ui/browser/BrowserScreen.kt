@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -36,7 +37,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.toShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -71,6 +74,7 @@ import com.zuno.browser.browser.Workspace
 import com.zuno.browser.data.BrowserSettings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Mic
@@ -135,6 +139,7 @@ fun BrowserScreen(
     }
     var showSettings by remember { mutableStateOf(false) }
     var libraryOpen by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
     var libraryInitial by remember { mutableStateOf(LibraryTab.BOOKMARKS) }
     fun openLibrary(t: LibraryTab) { libraryInitial = t; libraryOpen = true }
     var tabActions by remember { mutableStateOf<Tab?>(null) }
@@ -247,6 +252,46 @@ fun BrowserScreen(
             { store.message("Couldn't capture screenshot") },
         )
     }
+
+    // App lock: framework biometric prompt (no extra dependency); locked state lives here so
+    // the overlay can cover the browser until the user authenticates.
+    fun canBiometricAuth(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 28) return false
+        val act = activity ?: return false
+        val bm = act.getSystemService(android.hardware.biometrics.BiometricManager::class.java) ?: return false
+        val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return bm.canAuthenticate(authenticators) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    fun promptBiometric() {
+        val act = activity ?: return
+        if (android.os.Build.VERSION.SDK_INT < 28) return
+        val executor = androidx.core.content.ContextCompat.getMainExecutor(act)
+        val builder = android.hardware.biometrics.BiometricPrompt.Builder(act)
+            .setTitle("Unlock Zuno")
+            .setSubtitle("Confirm it's you to continue")
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            builder.setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
+        } else {
+            @Suppress("DEPRECATION") builder.setDeviceCredentialAllowed(true)
+        }
+        builder.build().authenticate(
+            android.os.CancellationSignal(),
+            executor,
+            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
+                    locked = false
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(locked) { if (locked) promptBiometric() }
+    LaunchedEffect(Unit) { if (settings.appLock && canBiometricAuth()) locked = true }
     // GeckoView's SurfaceView is destroyed while the app is in the background; on return Gecko
     // only repainted part of it (the rest stayed black). Normally we pause the session with the
     // activity, which forces a full composite on resume. A tab playing media is kept active instead
@@ -267,6 +312,7 @@ fun BrowserScreen(
                     } else pausedOnStop = null
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (currentSettings.appLock && canBiometricAuth()) locked = true
                     val s = store.selectedTab?.session
                     val view = geckoView
                     if (s != null && pausedOnStop === s) {
@@ -307,6 +353,7 @@ fun BrowserScreen(
 
     BackHandler {
         when {
+            locked -> Unit
             showSiteInfo -> showSiteInfo = false
             libraryOpen -> libraryOpen = false
             showSettings -> showSettings = false
@@ -520,6 +567,35 @@ fun BrowserScreen(
         SitePermissionDialog(p) { allowed, remember ->
             store.permissionPrompt = null
             p.respond(allowed, remember)
+        }
+    }
+
+    if (locked) {
+        Box(
+            Modifier.fillMaxSize().background(cs.background).windowInsetsPadding(WindowInsets.statusBars),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            ) {
+                Box(
+                    Modifier.size(84.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.Lock, null, Modifier.size(40.dp), tint = cs.onPrimaryContainer) }
+                Spacer(Modifier.height(20.dp))
+                Text("Zuno is locked", style = MaterialTheme.typography.titleLargeEmphasized, color = cs.onSurface)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Unlock with your fingerprint, face, or device PIN",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Spacer(Modifier.height(24.dp))
+                BigActionButton("Unlock", { promptBiometric() }, Modifier.width(220.dp))
+            }
         }
     }
 }

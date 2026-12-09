@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "name": "Zuno Reader",
+  "version": "1.0",
+  "description": "Built-in simplified reading view for Zuno.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "reader@zuno.browser"
+    }
+  },
+  "permissions": [
+    "<all_urls>",
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

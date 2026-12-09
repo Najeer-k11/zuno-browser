@@ -85,6 +85,15 @@ fun SearchOverlay(
     val q = field.text.trim()
     val engine = store.settings.searchEngine
 
+    var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(q, engine, store.settings.searchSuggestions, store.privateMode) {
+        suggestions = emptyList()
+        if (store.settings.searchSuggestions && !store.privateMode && q.length >= 2) {
+            kotlinx.coroutines.delay(250)
+            suggestions = fetchSuggestions(engine, q)
+        }
+    }
+
     fun go(input: String) {
         if (input.isBlank()) return
         store.submit(input, tab = editing, newTab = editing == null)
@@ -169,6 +178,9 @@ fun SearchOverlay(
                 item(key = "search") {
                     SuggestionRow(Icons.Outlined.Search, q, "Search with ${engine.label}", strong = direct == null, onFill = null) { go(engine.url(q)) }
                 }
+                items(suggestions, key = { "sg$it" }) { s ->
+                    SuggestionRow(Icons.Outlined.Search, s, "Search with ${engine.label}", strong = false, onFill = null) { go(s) }
+                }
             }
             if (matchingBookmarks.isNotEmpty()) {
                 item(key = "marksHeader") { SectionLabel("Bookmarks") }
@@ -250,4 +262,47 @@ private fun SuggestionRow(icon: ImageVector, title: String, subtitle: String, st
             ) { Icon(Icons.Rounded.NorthWest, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
         }
     }
+}
+
+/** Fetches live suggestions from the engine's suggest endpoint (only when the user enabled it). */
+private suspend fun fetchSuggestions(engine: com.zuno.browser.data.SearchEngine, query: String): List<String> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val template = engine.suggestTemplate ?: return@runCatching emptyList()
+            val conn = (java.net.URL(template.replace("%s", android.net.Uri.encode(query))).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 4000
+                readTimeout = 4000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Zuno")
+            }
+            if (conn.responseCode != 200) emptyList()
+            else parseSuggestions(conn.inputStream.bufferedReader().readText())
+        }.getOrDefault(emptyList())
+    }
+
+/** Tolerant parser for the per-engine suggest payloads (arrays, or objects keyed by engine quirks). */
+private fun parseSuggestions(body: String): List<String> {
+    val out = mutableListOf<String>()
+    fun addStrings(arr: org.json.JSONArray) {
+        for (i in 0 until arr.length()) {
+            when (val v = arr.opt(i)) {
+                is String -> out += v
+                is org.json.JSONObject -> out += v.optString("term").ifBlank { v.optString("text").ifBlank { v.optString("txt") } }
+            }
+        }
+    }
+    runCatching {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("[")) {
+            val arr = org.json.JSONArray(trimmed)
+            arr.optJSONArray(1)?.let { addStrings(it) }
+            if (out.isEmpty()) addStrings(arr)
+        } else {
+            val obj = org.json.JSONObject(trimmed)
+            for (key in listOf("0", "s", "suggestions", "terms", "results")) {
+                obj.optJSONArray(key)?.let { addStrings(it) }
+                if (out.isNotEmpty()) break
+            }
+        }
+    }
+    return out.filter { it.isNotBlank() }.distinct().take(6)
 }

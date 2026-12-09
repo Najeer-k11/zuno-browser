@@ -6,6 +6,7 @@
 
 let enabled = true;
 let bgPlay = true;
+let pullRefresh = true;
 let allow = new Set();
 const counts = new Map(); // tabId -> blocked count for the current page
 
@@ -80,6 +81,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     return Promise.resolve({
       cosmetic: enabled && !isAllowed(host),
       count: counts.get(tabId) || 0,
+      pullRefresh,
     });
   }
   return undefined;
@@ -91,7 +93,11 @@ port.onMessage.addListener((msg) => {
   if (msg && msg.type === "config") {
     enabled = !!msg.enabled;
     bgPlay = msg.bgPlay !== false;
+    pullRefresh = msg.pullRefresh !== false;
     allow = new Set((msg.allow || []).map((h) => strip(String(h).toLowerCase())));
+    browser.tabs.query({}).then((tabs) => {
+      tabs.forEach((t) => browser.tabs.sendMessage(t.id, { type: "pull-refresh-config", enabled: pullRefresh }).catch(() => {}));
+    }).catch(() => {});
   }
 });
 port.postMessage({ type: "ready" });

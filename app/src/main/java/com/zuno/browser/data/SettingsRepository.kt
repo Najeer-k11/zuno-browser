@@ -16,13 +16,13 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore("zuno_settings")
 
-enum class SearchEngine(val label: String, val template: String) {
-    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+enum class SearchEngine(val label: String, val template: String, val suggestTemplate: String? = null) {
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s", "https://duckduckgo.com/ac/?q=%s&type=list"),
     STARTPAGE("Startpage", "https://www.startpage.com/do/search?q=%s"),
-    BRAVE("Brave Search", "https://search.brave.com/search?q=%s"),
-    ECOSIA("Ecosia", "https://www.ecosia.org/search?q=%s"),
-    GOOGLE("Google", "https://www.google.com/search?q=%s"),
-    BING("Bing", "https://www.bing.com/search?q=%s");
+    BRAVE("Brave Search", "https://search.brave.com/search?q=%s", "https://search.brave.com/api/suggest?q=%s"),
+    ECOSIA("Ecosia", "https://www.ecosia.org/search?q=%s", "https://www.ecosia.org/search/sugg?q=%s"),
+    GOOGLE("Google", "https://www.google.com/search?q=%s", "https://suggestqueries.google.com/complete/search?client=firefox&q=%s"),
+    BING("Bing", "https://www.bing.com/search?q=%s", "https://api.bing.com/qsonhs.aspx?type=CB&q=%s");
 
     fun url(query: String): String = template.replace("%s", android.net.Uri.encode(query))
 }
@@ -43,6 +43,12 @@ data class BrowserSettings(
     /** Keep web audio/video playing with Zuno in the background (YouTube, YouTube Music, …). */
     val backgroundPlay: Boolean = true,
     val javaScript: Boolean = true,
+    /** Pull down from the top of a page to reload it. */
+    val pullToRefresh: Boolean = true,
+    /** Fetch live suggestions from the search engine while typing (off by default: queries leave the device). */
+    val searchSuggestions: Boolean = false,
+    /** Require biometric/device-credential unlock when Zuno resumes. */
+    val appLock: Boolean = false,
     /** Hosts (no www.) where blocking is off. */
     val allowlist: Set<String> = emptySet(),
     /** Remembered per-site permission decisions, encoded "host|kind|allow|deny" (see PermKind). */
@@ -68,6 +74,9 @@ class SettingsRepository(private val context: Context) {
         val compact = booleanPreferencesKey("compact_mode")
         val bgPlay = booleanPreferencesKey("background_play")
         val js = booleanPreferencesKey("javascript")
+        val ptr = booleanPreferencesKey("pull_to_refresh")
+        val sugg = booleanPreferencesKey("search_suggestions")
+        val lock = booleanPreferencesKey("app_lock")
         val allow = stringSetPreferencesKey("allowlist")
         val sitePerms = stringSetPreferencesKey("site_permissions")
         val blocked = longPreferencesKey("blocked_total")
@@ -93,6 +102,9 @@ class SettingsRepository(private val context: Context) {
         compactMode = this[K.compact] ?: true,
         backgroundPlay = this[K.bgPlay] ?: true,
         javaScript = this[K.js] ?: true,
+        pullToRefresh = this[K.ptr] ?: true,
+        searchSuggestions = this[K.sugg] ?: false,
+        appLock = this[K.lock] ?: false,
         allowlist = this[K.allow] ?: emptySet(),
         sitePermissions = this[K.sitePerms] ?: emptySet(),
         blockedTotal = this[K.blocked] ?: 0L,
@@ -116,6 +128,9 @@ class SettingsRepository(private val context: Context) {
             p[K.compact] = s.compactMode
             p[K.bgPlay] = s.backgroundPlay
             p[K.js] = s.javaScript
+            p[K.ptr] = s.pullToRefresh
+            p[K.sugg] = s.searchSuggestions
+            p[K.lock] = s.appLock
             p[K.allow] = s.allowlist
             p[K.sitePerms] = s.sitePermissions
             p[K.blocked] = s.blockedTotal

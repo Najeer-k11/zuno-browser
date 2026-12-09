@@ -74,6 +74,11 @@ class Tab(
     var detectedLanguage by mutableStateOf<String?>(null)
     var translationTarget by mutableStateOf<String?>(null)
     var translated by mutableStateOf(false)
+    /** Reader extension state for this tab's current page (reset on each page start). */
+    var readerAvailable by mutableStateOf(false)
+    var readerActive by mutableStateOf(false)
+    /** Live port to the tab's reader content script, or null while disconnected. */
+    var readerPort: org.mozilla.geckoview.WebExtension.Port? = null
     /** Showing the homepage "behind" its first page (after pressing back), like Chrome's new-tab page. */
     var showHome by mutableStateOf(false)
 

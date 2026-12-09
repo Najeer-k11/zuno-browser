@@ -31,6 +31,9 @@ object GeckoEngine {
     private const val SHIELD_ID = "shield@zuno.browser"
     private const val SHIELD_URI = "resource://android/assets/zunoblock/"
     const val NATIVE_APP = "zunoshield"
+    private const val READER_ID = "reader@zuno.browser"
+    private const val READER_URI = "resource://android/assets/zunoreader/"
+    const val READER_NATIVE_APP = "zunoreader"
     const val UBO_ID = "uBlock0@raymondhill.net"
 
     lateinit var runtime: GeckoRuntime
@@ -38,11 +41,16 @@ object GeckoEngine {
 
     var shield: WebExtension? = null
         private set
+    var reader: WebExtension? = null
+        private set
     private var shieldPort: WebExtension.Port? = null
     private var lastSettings: BrowserSettings? = null
 
     /** Called when Shield (re)attaches, so the store can wire existing sessions to it. */
     var onShieldReady: ((WebExtension) -> Unit)? = null
+
+    /** Called when the Reader extension (re)attaches, so the store can wire existing sessions. */
+    var onReaderReady: ((WebExtension) -> Unit)? = null
 
     val isReady get() = ::runtime.isInitialized
 
@@ -70,6 +78,7 @@ object GeckoEngine {
         setCookieBannerMode(settings.cookieBanners)
         installExtensionPrompt()
         installShield()
+        installReader()
     }
 
     private fun trackingCategories(strict: Boolean): Int {
@@ -97,7 +106,7 @@ object GeckoEngine {
         }
         if (old?.globalPrivacyControl != settings.globalPrivacyControl) rs.setGlobalPrivacyControl(settings.globalPrivacyControl)
         if (old?.cookieBanners != settings.cookieBanners) setCookieBannerMode(settings.cookieBanners)
-        if (old?.adBlock != settings.adBlock || old.allowlist != settings.allowlist || old.backgroundPlay != settings.backgroundPlay) pushShieldConfig()
+        if (old?.adBlock != settings.adBlock || old.allowlist != settings.allowlist || old.backgroundPlay != settings.backgroundPlay || old.pullToRefresh != settings.pullToRefresh) pushShieldConfig()
     }
 
     @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
@@ -135,6 +144,17 @@ object GeckoEngine {
         )
     }
 
+    private fun installReader() {
+        runtime.webExtensionController.ensureBuiltIn(READER_URI, READER_ID).accept(
+            { ext ->
+                if (ext == null) return@accept
+                reader = ext
+                onReaderReady?.invoke(ext)
+            },
+            { e -> Log.e(TAG, "Zuno Reader failed to install", e) },
+        )
+    }
+
     private fun pushShieldConfig() {
         val s = lastSettings ?: return
         val msg = JSONObject()
@@ -142,6 +162,7 @@ object GeckoEngine {
             .put("enabled", s.adBlock)
             .put("allow", JSONArray(s.allowlist.toList()))
             .put("bgPlay", s.backgroundPlay)
+            .put("pullRefresh", s.pullToRefresh)
         runCatching { shieldPort?.postMessage(msg) }
     }
 
@@ -170,7 +191,7 @@ object GeckoEngine {
 
     fun listUserExtensions(onResult: (List<WebExtension>) -> Unit) {
         runtime.webExtensionController.list().accept(
-            { list -> onResult(list.orEmpty().filter { it.id != SHIELD_ID }) },
+            { list -> onResult(list.orEmpty().filter { it.id != SHIELD_ID && it.id != READER_ID }) },
             { onResult(emptyList()) },
         )
     }
@@ -185,13 +206,22 @@ object GeckoEngine {
         session.webExtensionController.setMessageDelegate(ext, delegate, NATIVE_APP)
     }
 
+    /** Wire a session to Reader so the app can toggle the simplified view per tab. */
+    fun attachReader(session: GeckoSession, delegate: WebExtension.MessageDelegate) {
+        val ext = reader ?: return
+        session.webExtensionController.setMessageDelegate(ext, delegate, READER_NATIVE_APP)
+    }
+
     /** Cookies, storage and cache for one site (and its subdomains). */
     fun clearSiteData(host: String, onDone: () -> Unit) {
         val base = host.removePrefix("www.")
         runtime.storageController.clearDataFromBaseDomain(base, StorageController.ClearFlags.ALL).accept({ onDone() }, { onDone() })
     }
 
-    fun clearBrowsingData(onDone: () -> Unit) {
-        runtime.storageController.clearData(StorageController.ClearFlags.ALL).accept({ onDone() }, { onDone() })
+    fun clearBrowsingData(onDone: () -> Unit) = clearBrowsingData(StorageController.ClearFlags.ALL, onDone)
+
+    /** Clears only the selected storage categories (cookies/site data, caches, site settings). */
+    fun clearBrowsingData(flags: Long, onDone: () -> Unit) {
+        runtime.storageController.clearData(flags).accept({ onDone() }, { onDone() })
     }
 }

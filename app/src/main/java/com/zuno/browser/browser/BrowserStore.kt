@@ -154,6 +154,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         // Restore the selected tab's page right away; others wake lazily when selected.
         selectedTab?.takeIf { !it.isBlank }?.let { ensureSession(it) }
         GeckoEngine.onShieldReady = { tabs.forEach { t -> t.session?.let { attachShield(t, it) } } }
+        GeckoEngine.onReaderReady = { tabs.forEach { t -> t.session?.let { attachReader(t, it) } } }
         // Warm the favicon cache for restored tabs and saved bookmarks.
         tabs.filter { !it.private && !it.isBlank }.take(50).forEach { maybeFetchFavicon(it.url) }
         bookmarks.take(100).forEach { maybeFetchFavicon(it.url) }
@@ -628,10 +629,47 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                     val delta = count - tab.adsBlocked
                     if (delta > 0) countBlocked(delta.toLong())
                     tab.adsBlocked = count
+                } else if (o.optString("type") == "pull-refresh" && tab.id == selectedTabId) {
+                    session.reload()
                 }
                 return null
             }
         })
+    }
+
+    private fun attachReader(tab: Tab, session: GeckoSession) {
+        GeckoEngine.attachReader(session, object : WebExtension.MessageDelegate {
+            override fun onConnect(port: WebExtension.Port) {
+                tab.readerPort = port
+                port.setDelegate(object : WebExtension.PortDelegate {
+                    override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                        val o = message as? JSONObject ?: return
+                        when (o.optString("type")) {
+                            "available" -> tab.readerAvailable = o.optBoolean("ok")
+                            "state" -> {
+                                tab.readerActive = o.optBoolean("active")
+                                tab.readerAvailable = true
+                            }
+                        }
+                    }
+
+                    override fun onDisconnect(p: WebExtension.Port) {
+                        if (tab.readerPort === p) {
+                            tab.readerPort = null
+                            tab.readerAvailable = false
+                            tab.readerActive = false
+                        }
+                    }
+                })
+            }
+        })
+    }
+
+    /** Toggles the simplified reading view on [tab]'s page via the Reader extension. */
+    fun toggleReader(tab: Tab) {
+        val port = tab.readerPort ?: run { message("Reader isn't ready for this page yet"); return }
+        runCatching { port.postMessage(JSONObject().put("type", "toggle")) }
+            .onFailure { message("Reader isn't ready for this page yet") }
     }
 
     private fun countBlocked(delta: Long) {
@@ -657,6 +695,9 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 tab.trackersBlocked = 0
                 tab.detectedLanguage = null
                 tab.translated = false
+                tab.readerAvailable = false
+                tab.readerActive = false
+                tab.readerPort = null
             }
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false

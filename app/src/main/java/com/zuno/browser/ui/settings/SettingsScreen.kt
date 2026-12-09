@@ -40,6 +40,9 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Https
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PrivacyTip
@@ -116,6 +119,9 @@ fun SettingsScreen(
     var allowDialog by remember { mutableStateOf(false) }
     var sitePermDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
+    var clearCookies by remember { mutableStateOf(true) }
+    var clearCache by remember { mutableStateOf(true) }
+    var clearSiteSettings by remember { mutableStateOf(false) }
     var extensions by remember { mutableStateOf<List<WebExtension>>(emptyList()) }
     var installing by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -190,6 +196,18 @@ fun SettingsScreen(
                 { ToggleRow(Icons.Outlined.UnfoldLess, "Compact mode", "Bar slides away while you scroll", settings.compactMode) { v -> onUpdate { it.copy(compactMode = v) } } },
                 { ToggleRow(Icons.Outlined.Headphones, "Background play", "Keep music and videos playing when you leave Zuno", settings.backgroundPlay) { v -> onUpdate { it.copy(backgroundPlay = v) } } },
                 { ToggleRow(Icons.Outlined.Code, "JavaScript", if (settings.javaScript) "Needed for videos and most sites" else "Off: videos, menus and many sites won't work", settings.javaScript) { v -> onUpdate { it.copy(javaScript = v) } } },
+                { ToggleRow(Icons.Outlined.Refresh, "Pull to refresh", "Drag down from the top of a page to reload it", settings.pullToRefresh) { v -> onUpdate { it.copy(pullToRefresh = v) } } },
+                { ToggleRow(Icons.Outlined.Lightbulb, "Search suggestions", "Live suggestions from ${settings.searchEngine.label} while typing", settings.searchSuggestions) { v -> onUpdate { it.copy(searchSuggestions = v) } } },
+                {
+                    ToggleRow(
+                        Icons.Outlined.Lock, "App lock",
+                        if (android.os.Build.VERSION.SDK_INT < 28) "Requires Android 9 or later" else "Fingerprint, face, or PIN unlock when Zuno resumes",
+                        settings.appLock,
+                    ) { v ->
+                        if (v && android.os.Build.VERSION.SDK_INT < 28) store.message("App lock requires Android 9 or later")
+                        else onUpdate { it.copy(appLock = v) }
+                    }
+                },
             )
 
             // Shield extras.
@@ -270,15 +288,29 @@ fun SettingsScreen(
             onDismiss = { clearDialog = false },
             icon = Icons.Outlined.DeleteSweep,
             title = "Clear browsing data?",
-            text = "Signs you out of sites and removes cookies, cache and site storage. Your tabs stay open.",
+            text = "Choose what to remove. History is managed separately in your library.",
             confirmLabel = "Clear",
             dismissLabel = "Cancel",
             destructive = true,
             onConfirm = {
                 clearDialog = false
-                GeckoEngine.clearBrowsingData { store.message("Browsing data cleared") }
+                val flags =
+                    (if (clearCookies) org.mozilla.geckoview.StorageController.ClearFlags.SITE_DATA else 0L) or
+                        (if (clearCache) org.mozilla.geckoview.StorageController.ClearFlags.ALL_CACHES else 0L) or
+                        (if (clearSiteSettings) org.mozilla.geckoview.StorageController.ClearFlags.SITE_SETTINGS else 0L)
+                if (flags == 0L) {
+                    store.message("Nothing selected to clear")
+                } else {
+                    GeckoEngine.clearBrowsingData(flags) { store.message("Browsing data cleared") }
+                }
             },
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ToggleRow(Icons.Outlined.Cookie, "Cookies & site data", "Signs you out of sites", clearCookies) { clearCookies = it }
+                ToggleRow(Icons.Outlined.DeleteSweep, "Cache", "Saved page files and images", clearCache) { clearCache = it }
+                ToggleRow(Icons.Outlined.Security, "Site settings", "Saved permissions and preferences per site", clearSiteSettings) { clearSiteSettings = it }
+            }
+        }
     }
     if (allowDialog) {
         ExpressiveDialog(

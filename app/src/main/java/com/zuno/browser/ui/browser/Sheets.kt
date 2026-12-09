@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
@@ -243,6 +244,23 @@ fun MenuSheet(
                     ) {
                         if (tab.translated) store.restoreSelectedTranslation() else store.translateSelectedTab()
                         onDismiss()
+                    }
+                    SettingsDivider()
+                    SheetSwitchRow(
+                        Icons.Outlined.MenuBook,
+                        "Reader mode",
+                        when {
+                            tab.readerActive -> "Simplified view on"
+                            tab.readerAvailable -> "Simplified view for articles"
+                            else -> "Not available for this page"
+                        },
+                        tab.readerActive,
+                    ) { on ->
+                        if (!tab.readerAvailable && on) {
+                            store.message("Reader mode isn't available for this page")
+                        } else {
+                            store.toggleReader(tab)
+                        }
                     }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
