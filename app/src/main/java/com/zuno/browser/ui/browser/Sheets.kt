@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
@@ -276,6 +277,16 @@ fun MenuSheet(
                             store.message(if (added) "Bookmark saved" else "Bookmark removed")
                             onDismiss()
                         }
+                        SettingsDivider()
+                        SheetRow(
+                            Icons.Rounded.Add,
+                            "Add shortcut",
+                            if (store.shortcutFor(tab.url) != null) "On your start page" else "Pin a tile to the start page",
+                        ) {
+                            if (store.addShortcut(tab.displayTitle, tab.url)) store.message("Shortcut added to start page")
+                            else store.message("Already on your start page")
+                            onDismiss()
+                        }
                     }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
@@ -472,11 +483,22 @@ fun ContextMenuSheet(store: BrowserStore, req: ContextMenuRequest, onDismiss: ()
                     SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, link); store.message("Link copied"); onDismiss() }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.Share, "Share link") { shareText(context, link); onDismiss() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Download, "Download link") { store.downloads.saveUrl(link, req.tab.private); onDismiss() }
                 }
             }
             if (req.isImage && src != null) {
                 SheetGroup {
                     SheetRow(Icons.Outlined.Image, "Open image in new tab") { store.newTab(src, parent = req.tab); onDismiss() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Download, "Save image") { store.downloads.saveUrl(src, req.tab.private); onDismiss() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.Share, "Share image") { store.downloads.shareImage(src); onDismiss() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.ImageSearch, "Search image with Google Lens") {
+                        store.newTab("https://lens.google.com/uploadbyurl?url=" + android.net.Uri.encode(src), parent = req.tab)
+                        onDismiss()
+                    }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.ContentCopy, "Copy image address") { copyToClipboard(context, src); store.message("Copied"); onDismiss() }
                 }

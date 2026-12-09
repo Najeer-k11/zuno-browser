@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         val store = app.store
+        if (intent.getStringExtra("open_downloads") != null) store.openDownloadsCounter++
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString?.let { store.newTab(it, external = true) }
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->

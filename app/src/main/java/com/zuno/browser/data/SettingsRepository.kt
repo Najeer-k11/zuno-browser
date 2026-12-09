@@ -49,6 +49,10 @@ data class BrowserSettings(
     val searchSuggestions: Boolean = false,
     /** Require biometric/device-credential unlock when Zuno resumes. */
     val appLock: Boolean = false,
+    /** Use encrypted DNS (TRR) for lookups. */
+    val secureDns: Boolean = true,
+    /** Block images on web pages (faster loads, plainer pages). */
+    val blockImages: Boolean = false,
     /** Hosts (no www.) where blocking is off. */
     val allowlist: Set<String> = emptySet(),
     /** Remembered per-site permission decisions, encoded "host|kind|allow|deny" (see PermKind). */
@@ -77,6 +81,8 @@ class SettingsRepository(private val context: Context) {
         val ptr = booleanPreferencesKey("pull_to_refresh")
         val sugg = booleanPreferencesKey("search_suggestions")
         val lock = booleanPreferencesKey("app_lock")
+        val dns = booleanPreferencesKey("secure_dns")
+        val blockImg = booleanPreferencesKey("block_images")
         val allow = stringSetPreferencesKey("allowlist")
         val sitePerms = stringSetPreferencesKey("site_permissions")
         val blocked = longPreferencesKey("blocked_total")
@@ -105,6 +111,8 @@ class SettingsRepository(private val context: Context) {
         pullToRefresh = this[K.ptr] ?: true,
         searchSuggestions = this[K.sugg] ?: false,
         appLock = this[K.lock] ?: false,
+        secureDns = this[K.dns] ?: true,
+        blockImages = this[K.blockImg] ?: false,
         allowlist = this[K.allow] ?: emptySet(),
         sitePermissions = this[K.sitePerms] ?: emptySet(),
         blockedTotal = this[K.blocked] ?: 0L,
@@ -131,6 +139,8 @@ class SettingsRepository(private val context: Context) {
             p[K.ptr] = s.pullToRefresh
             p[K.sugg] = s.searchSuggestions
             p[K.lock] = s.appLock
+            p[K.dns] = s.secureDns
+            p[K.blockImg] = s.blockImages
             p[K.allow] = s.allowlist
             p[K.sitePerms] = s.sitePermissions
             p[K.blocked] = s.blockedTotal

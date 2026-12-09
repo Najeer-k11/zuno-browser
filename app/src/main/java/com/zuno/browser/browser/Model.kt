@@ -160,6 +160,23 @@ data class BookmarkEntry(
     }
 }
 
+/** A user-added shortcut tile on the start page (independent of any open tab). */
+data class ShortcutEntry(
+    val id: String = UUID.randomUUID().toString(),
+    var title: String,
+    var url: String,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("t", title).put("u", url)
+
+    companion object {
+        fun fromJson(o: JSONObject) = ShortcutEntry(
+            id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+            title = o.optString("t"),
+            url = o.getString("u"),
+        )
+    }
+}
+
 /** Snapshot of a closed tab, kept so the user can reopen it (session state included when present). */
 data class ClosedTab(
     val url: String,

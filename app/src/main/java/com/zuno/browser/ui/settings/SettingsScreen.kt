@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
@@ -115,6 +117,19 @@ fun SettingsScreen(
     onOpenLibrary: (LibraryTab) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var isDefaultBrowser by remember { mutableStateOf(isDefaultBrowser(context)) }
+    val roleLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { isDefaultBrowser = isDefaultBrowser(context) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) isDefaultBrowser = isDefaultBrowser(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var enginePicker by remember { mutableStateOf(false) }
     var allowDialog by remember { mutableStateOf(false) }
     var sitePermDialog by remember { mutableStateOf(false) }
@@ -192,6 +207,15 @@ fun SettingsScreen(
             // Browsing.
             SectionTitle("Browsing")
             Segments(
+                {
+                    NavRow(
+                        Icons.Outlined.Language, "Default browser",
+                        if (isDefaultBrowser) "Zuno is your default" else "Tap to set Zuno",
+                    ) {
+                        if (isDefaultBrowser) store.message("Zuno is already your default browser")
+                        else roleLauncher.launch(defaultBrowserIntent(context))
+                    }
+                },
                 { NavRow(Icons.Outlined.Search, "Search engine", settings.searchEngine.label) { enginePicker = true } },
                 { ToggleRow(Icons.Outlined.UnfoldLess, "Compact mode", "Bar slides away while you scroll", settings.compactMode) { v -> onUpdate { it.copy(compactMode = v) } } },
                 { ToggleRow(Icons.Outlined.Headphones, "Background play", "Keep music and videos playing when you leave Zuno", settings.backgroundPlay) { v -> onUpdate { it.copy(backgroundPlay = v) } } },
@@ -208,6 +232,8 @@ fun SettingsScreen(
                         else onUpdate { it.copy(appLock = v) }
                     }
                 },
+                { ToggleRow(Icons.Outlined.Security, "Secure DNS", "Encrypted DNS lookups", settings.secureDns) { v -> onUpdate { it.copy(secureDns = v) } } },
+                { ToggleRow(Icons.Outlined.Image, "Block images", "Pages load faster; some sites may look broken", settings.blockImages) { v -> onUpdate { it.copy(blockImages = v) } } },
             )
 
             // Shield extras.
@@ -564,4 +590,21 @@ private fun EngineBadge(label: String, selected: Boolean) {
     Box(Modifier.size(44.dp).clip(MaterialShapes.Cookie7Sided.toShape()).background(bg), contentAlignment = Alignment.Center) {
         Text(monogram(label), style = MaterialTheme.typography.titleMediumEmphasized, color = if (selected) cs.onPrimary else cs.onSecondaryContainer)
     }
+}
+
+private fun isDefaultBrowser(context: android.content.Context): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 29) return false
+    val rm = context.getSystemService(android.app.role.RoleManager::class.java) ?: return false
+    return rm.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) &&
+        rm.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)
+}
+
+private fun defaultBrowserIntent(context: android.content.Context): android.content.Intent {
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val rm = context.getSystemService(android.app.role.RoleManager::class.java)
+        if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)) {
+            return rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_BROWSER)
+        }
+    }
+    return android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
 }

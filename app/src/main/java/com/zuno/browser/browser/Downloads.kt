@@ -1,10 +1,14 @@
 package com.zuno.browser.browser
 
 import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -16,7 +20,12 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.zuno.browser.MainActivity
+import com.zuno.browser.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +37,8 @@ import org.json.JSONObject
 import org.mozilla.geckoview.WebResponse
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -132,12 +143,118 @@ class Downloads(
         item.job = scope.launch {
             val err = writeDownload(item, input)
             item.job = null
-            when {
-                err == null -> { item.status = DownloadStatus.DONE; message("Saved ${item.name} to Downloads") }
-                err is CancellationException -> { item.status = DownloadStatus.CANCELLED; item.location = null }
-                else -> { item.status = DownloadStatus.FAILED; item.location = null; message("Download failed: ${item.name}") }
+            finishDownload(item, err)
+        }
+    }
+
+    private fun finishDownload(item: DownloadItem, err: Throwable?) {
+        when {
+            err == null -> { item.status = DownloadStatus.DONE; message("Saved ${item.name} to Downloads") }
+            err is CancellationException -> { item.status = DownloadStatus.CANCELLED; item.location = null }
+            else -> { item.status = DownloadStatus.FAILED; item.location = null; message("Download failed: ${item.name}") }
+        }
+        if (item.status == DownloadStatus.DONE || item.status == DownloadStatus.FAILED) notifyDone(item)
+        save()
+    }
+
+    /** Fetches [url] (context-menu Save image / Download link) into the Downloads folder. */
+    fun saveUrl(url: String, private: Boolean) {
+        val name = URLUtil.guessFileName(url, null, null)
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+            ?: "application/octet-stream"
+        val item = DownloadItem(name = name, url = url, mime = mime, private = private)
+        items.add(0, item)
+        message("Downloading $name…")
+        item.job = scope.launch {
+            val err = runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 30000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Zuno")
+                }
+                if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+                if (conn.contentLengthLong > 0) item.total = conn.contentLengthLong
+                writeDownload(item, conn.inputStream)?.let { throw it }
+            }.exceptionOrNull()
+            item.job = null
+            finishDownload(item, err)
+        }
+    }
+
+    /** Downloads an image to cache and shares it through the system chooser. */
+    fun shareImage(url: String) {
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 30000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Zuno")
+                }
+                if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+                val guessed = URLUtil.guessFileName(url, null, conn.contentType)
+                val ext = guessed.substringAfterLast('.', "").lowercase().ifBlank { "jpg" }
+                val mime = conn.contentType?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") }
+                    ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "image/*"
+                val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                val file = File(dir, "image-${System.currentTimeMillis()}.$ext")
+                conn.inputStream.use { input ->
+                    file.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > 25L * 1024 * 1024) error("image too large")
+                            out.write(buf, 0, n)
+                        }
+                    }
+                }
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                withContext(Dispatchers.Main) {
+                    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
             }
-            save()
+            if (result.isFailure) withContext(Dispatchers.Main) { message("Couldn't share this image") }
+        }
+    }
+
+    private companion object { const val CHANNEL = "downloads" }
+
+    /** Set by the UI lifecycle: completion notifications only fire while backgrounded. */
+    @Volatile var foreground: Boolean = true
+
+    private fun notifyDone(item: DownloadItem) {
+        if (item.private || foreground) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        runCatching {
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_DEFAULT),
+            )
+            val intent = Intent(context, MainActivity::class.java).apply {
+                putExtra("open_downloads", "1")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val pending = PendingIntent.getActivity(
+                context, item.id.hashCode(), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val text = if (item.status == DownloadStatus.DONE) "Saved to Downloads" else "Download failed"
+            val notification = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_zuno)
+                .setContentTitle(item.name)
+                .setContentText(text)
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build()
+            NotificationManagerCompat.from(context).notify(item.id.hashCode(), notification)
         }
     }
 

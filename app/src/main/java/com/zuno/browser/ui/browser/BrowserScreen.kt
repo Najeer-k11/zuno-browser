@@ -214,6 +214,9 @@ fun BrowserScreen(
 
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { store.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(store.openDownloadsCounter) {
+        if (store.openDownloadsCounter > 0) showDownloads = true
+    }
 
     // One-time suggestion to add uBlock Origin: Zuno Shield only covers common ad networks.
     var showUboPrompt by remember { mutableStateOf(false) }
@@ -303,6 +306,7 @@ fun BrowserScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    store.downloads.foreground = false
                     val s = store.selectedTab?.session
                     val keepPlaying = currentSettings.backgroundPlay && com.zuno.browser.media.MediaHub.isPlaying(s)
                     if (s != null && !keepPlaying) {
@@ -312,6 +316,7 @@ fun BrowserScreen(
                     } else pausedOnStop = null
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    store.downloads.foreground = true
                     if (currentSettings.appLock && canBiometricAuth()) locked = true
                     val s = store.selectedTab?.session
                     val view = geckoView

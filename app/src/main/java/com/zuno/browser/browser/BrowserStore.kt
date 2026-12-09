@@ -63,11 +63,16 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     private val historyFile = File(context.filesDir, "history.json")
     private val bookmarksFile = File(context.filesDir, "bookmarks.json")
     private val closedFile = File(context.filesDir, "closed.json")
+    private val shortcutsFile = File(context.filesDir, "shortcuts.json")
 
     val workspaces = mutableStateListOf<Workspace>()
     val tabs = mutableStateListOf<Tab>()
     val history = mutableStateListOf<HistoryEntry>()
     val bookmarks = mutableStateListOf<BookmarkEntry>()
+    /** User-added shortcut tiles on the start page (independent of open tabs). */
+    val shortcuts = mutableStateListOf<ShortcutEntry>()
+    /** Incremented when a download notification is tapped; the UI opens the downloads sheet. */
+    var openDownloadsCounter by mutableIntStateOf(0)
     /** Recently closed tabs, most recent first; reopenable from the library. */
     val closedTabs = mutableStateListOf<ClosedTab>()
     val downloads = Downloads(context, scope) { message(it) }
@@ -158,6 +163,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         // Warm the favicon cache for restored tabs and saved bookmarks.
         tabs.filter { !it.private && !it.isBlank }.take(50).forEach { maybeFetchFavicon(it.url) }
         bookmarks.take(100).forEach { maybeFetchFavicon(it.url) }
+        shortcuts.take(50).forEach { maybeFetchFavicon(it.url) }
     }
 
     private var settingsApplied = false
@@ -165,9 +171,15 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     fun updateSettings(s: BrowserSettings) {
         val allowChanged = s.allowlist != settings.allowlist
         val jsChanged = settingsApplied && s.javaScript != settings.javaScript
+        val imagesChanged = settingsApplied && s.blockImages != settings.blockImages
         settings = s
         settingsApplied = true
         if (allowChanged) tabs.forEach { t -> t.session?.settings?.useTrackingProtection = !isAllowlisted(t.url) }
+        // Same story for the image switch: reload the visible tab so it takes effect at once.
+        if (imagesChanged) selectedTab?.let { t ->
+            val ses = t.session
+            if (ses != null && !t.isBlank && !MediaHub.isPlaying(ses)) ses.reload(GeckoSession.LOAD_FLAGS_BYPASS_CACHE)
+        }
         // The JavaScript switch only affects documents loaded after it flips; pages already open
         // (and back/forward cache entries) keep the old behaviour until reloaded. Reload live tabs
         // so the change is visible immediately (background tabs playing media are left alone).
@@ -223,6 +235,12 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             }
         }
         runCatching {
+            if (shortcutsFile.exists()) {
+                val a = JSONArray(shortcutsFile.readText())
+                for (i in 0 until a.length()) shortcuts += ShortcutEntry.fromJson(a.getJSONObject(i))
+            }
+        }
+        runCatching {
             if (closedFile.exists()) {
                 val a = JSONArray(closedFile.readText())
                 for (i in 0 until a.length()) closedTabs += ClosedTab.fromJson(a.getJSONObject(i))
@@ -250,6 +268,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             .put("last", JSONObject().apply { lastSelected.forEach { (k, v) -> put(k, v ?: "") } })
         val hist = JSONArray(history.take(500).map { it.toJson() })
         val marks = JSONArray(bookmarks.map { it.toJson() })
+        val cuts = JSONArray(shortcuts.map { it.toJson() })
         val closed = JSONArray(closedTabs.take(MAX_CLOSED).map { it.toJson() })
         scope.launch(Dispatchers.IO) {
             runCatching {
@@ -258,6 +277,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 tmp.renameTo(file)
                 historyFile.writeText(hist.toString())
                 bookmarksFile.writeText(marks.toString())
+                shortcutsFile.writeText(cuts.toString())
                 closedFile.writeText(closed.toString())
             }
         }
@@ -530,6 +550,34 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     }
 
     val bookmarkFolders: List<String> get() = bookmarks.map { it.folder }.distinct().sorted()
+
+    fun shortcutFor(url: String): ShortcutEntry? = shortcuts.firstOrNull { it.url == url }
+
+    /** Adds a start-page shortcut. Returns false when the URL is blank or already present. */
+    fun addShortcut(title: String, url: String): Boolean {
+        val u = url.trim()
+        if (u.isBlank() || shortcutFor(u) != null) return false
+        shortcuts += ShortcutEntry(title = title.trim().ifBlank { hostOf(u) }, url = u)
+        maybeFetchFavicon(u)
+        scheduleSave()
+        return true
+    }
+
+    fun updateShortcut(id: String, title: String, url: String) {
+        val u = url.trim()
+        if (u.isBlank()) return
+        shortcuts.firstOrNull { it.id == id }?.let {
+            it.title = title.trim().ifBlank { hostOf(u) }
+            it.url = u
+        }
+        maybeFetchFavicon(u)
+        scheduleSave()
+    }
+
+    fun deleteShortcut(id: String) {
+        shortcuts.removeAll { it.id == id }
+        scheduleSave()
+    }
 
     // -----------------------------------------------------------------------------------------
     // Recently closed tabs

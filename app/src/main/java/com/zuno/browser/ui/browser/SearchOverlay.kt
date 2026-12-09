@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NorthWest
@@ -82,6 +83,26 @@ fun SearchOverlay(
     var field by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+
+    val voiceContext = androidx.compose.ui.platform.LocalContext.current
+    val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val text = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!text.isNullOrBlank()) field = TextFieldValue(text, TextRange(text.length))
+    }
+    fun launchVoice() {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak now")
+        }
+        runCatching { voiceLauncher.launch(intent) }.onFailure { store.message("Voice search isn't available on this device") }
+    }
+    val micPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchVoice() else store.message("Microphone permission is needed for voice search")
+    }
     val q = field.text.trim()
     val engine = store.settings.searchEngine
 
@@ -147,6 +168,16 @@ fun SearchOverlay(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).elasticClickable {
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(voiceContext, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        launchVoice()
+                    } else {
+                        micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }
+                }.semantics { contentDescription = "Voice search" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.Mic, null, tint = cs.primary, modifier = Modifier.size(22.dp)) }
             if (field.text.isNotEmpty()) {
                 Box(
                     Modifier.size(36.dp).clip(CircleShape).elasticClickable { field = TextFieldValue("") }.semantics { contentDescription = "Clear" },

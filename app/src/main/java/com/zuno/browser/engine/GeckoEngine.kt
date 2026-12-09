@@ -76,6 +76,7 @@ object GeckoEngine {
         runtime.settings.setGlobalPrivacyControl(settings.globalPrivacyControl)
         lastSettings = settings
         setCookieBannerMode(settings.cookieBanners)
+        applyDnsAndImagePrefs(settings)
         installExtensionPrompt()
         installShield()
         installReader()
@@ -106,7 +107,17 @@ object GeckoEngine {
         }
         if (old?.globalPrivacyControl != settings.globalPrivacyControl) rs.setGlobalPrivacyControl(settings.globalPrivacyControl)
         if (old?.cookieBanners != settings.cookieBanners) setCookieBannerMode(settings.cookieBanners)
+        if (old?.secureDns != settings.secureDns || old?.blockImages != settings.blockImages) applyDnsAndImagePrefs(settings)
         if (old?.adBlock != settings.adBlock || old.allowlist != settings.allowlist || old.backgroundPlay != settings.backgroundPlay || old.pullToRefresh != settings.pullToRefresh) pushShieldConfig()
+    }
+
+    /** Secure DNS (mode 2 = TRR first, 0 = off) and image blocking (1 = allow, 2 = block). */
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
+    private fun applyDnsAndImagePrefs(s: BrowserSettings) {
+        runCatching {
+            GeckoPreferenceController.setGeckoPref("network.trr.mode", if (s.secureDns) 2 else 0, GeckoPreferenceController.PREF_BRANCH_USER)
+            GeckoPreferenceController.setGeckoPref("permissions.default.image", if (s.blockImages) 2 else 1, GeckoPreferenceController.PREF_BRANCH_USER)
+        }.onFailure { Log.w(TAG, "dns/image prefs", it) }
     }
 
     @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
