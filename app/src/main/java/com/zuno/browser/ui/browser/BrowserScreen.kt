@@ -145,6 +145,7 @@ fun BrowserScreen(
 
     val tab = store.selectedTab
     val fullscreen = store.fullscreen
+    val inPip = store.inPip
     val shieldOn = settings.adBlock
     val showStart = tab == null || tab.isBlank || tab.showHome
 
@@ -341,7 +342,7 @@ fun BrowserScreen(
         }
 
         // 2. Start page for blank tabs / empty workspaces.
-        AnimatedVisibility(showStart, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
+        AnimatedVisibility(showStart && !inPip, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
             StartPage(
                 store = store,
                 blockedTotal = settings.blockedTotal,
@@ -354,7 +355,7 @@ fun BrowserScreen(
         }
 
         // 3. Wavy progress under the status bar.
-        val loading = tab?.loading == true && !showStart && !fullscreen
+        val loading = tab?.loading == true && !showStart && !fullscreen && !inPip
         val progress by animateFloatAsState((tab?.progress ?: 0) / 100f, tween(260), label = "progress")
         AnimatedVisibility(
             loading,
@@ -366,7 +367,7 @@ fun BrowserScreen(
         }
 
         // 4. Dock / find bar.
-        if (!fullscreen) {
+        if (!fullscreen && !inPip) {
             val hiddenPx = with(density) { (BAR_HEIGHT + 24.dp).roundToPx() + navInset.getBottom(this) }
             Box(
                 Modifier.align(Alignment.BottomCenter)

@@ -286,7 +286,7 @@ private fun Essentials(store: BrowserStore, onSelect: (Tab) -> Unit, onTabAction
                                 .semantics { contentDescription = tab.displayTitle },
                             contentAlignment = Alignment.Center,
                         ) {
-                            SiteBadge(tab.host.ifBlank { tab.displayTitle }, 34.dp, selected = selected)
+                            SiteBadge(tab.host.ifBlank { tab.displayTitle }, 34.dp, selected = selected, bitmap = store.faviconForHost(tab.host))
                             if (tab.loaded && !selected) {
                                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp).size(5.dp).clip(CircleShape).background(cs.primary))
                             }
@@ -389,7 +389,7 @@ private fun TabRow(store: BrowserStore, tab: Tab, onSelect: (Tab) -> Unit, onTab
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                SiteBadge(tab.host.ifBlank { tab.displayTitle }, 36.dp, selected = selected)
+                SiteBadge(tab.host.ifBlank { tab.displayTitle }, 36.dp, selected = selected, bitmap = store.faviconForHost(tab.host))
                 if (tab.loading) {
                     val spin by animateFloatAsState(if (tab.loading) 1f else 0f, spring(dampingRatio = .5f), label = "load")
                     Box(Modifier.align(Alignment.TopEnd).size(10.dp).graphicsLayer { scaleX = spin; scaleY = spin }.clip(MaterialShapes.Cookie4Sided.toShape()).background(cs.tertiary))

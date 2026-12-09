@@ -111,7 +111,7 @@ fun StartPage(
                                         .padding(vertical = 14.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    SiteBadge(t.host.ifBlank { t.displayTitle }, 44.dp)
+                                    SiteBadge(t.host.ifBlank { t.displayTitle }, 44.dp, bitmap = store.faviconForHost(t.host))
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         t.displayTitle, style = MaterialTheme.typography.labelMediumEmphasized, color = cs.onSurface,

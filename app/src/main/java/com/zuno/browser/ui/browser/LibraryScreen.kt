@@ -1,6 +1,8 @@
 package com.zuno.browser.ui.browser
 
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -34,8 +36,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -49,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +72,12 @@ import com.zuno.browser.browser.HistoryEntry
 import com.zuno.browser.browser.hostOf
 import com.zuno.browser.ui.BackTitleBar
 import com.zuno.browser.ui.ExpressiveDialog
+import com.zuno.browser.ui.SheetHeaderButton
 import com.zuno.browser.ui.groupContainer
 import com.zuno.browser.ui.luminousElasticClickable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /** Which page of the library (bookmarks / history / recently closed) a caller asked for. */
@@ -93,6 +102,33 @@ fun LibraryScreen(
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmClearClosed by remember { mutableStateOf(false) }
     LaunchedEffect(tab) { query = "" }
+    val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val ok = runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(bookmarksToHtml(store.bookmarks).toByteArray(Charsets.UTF_8))
+                    } ?: error("open")
+                }.isSuccess
+                withContext(Dispatchers.Main) { store.message(if (ok) "Bookmarks exported" else "Export failed") }
+            }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val parsed = runCatching {
+                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: error("open")
+                    parseBookmarksHtml(text)
+                }.getOrDefault(emptyList())
+                withContext(Dispatchers.Main) {
+                    val added = store.importBookmarks(parsed)
+                    store.message(if (added > 0) "Imported $added bookmark${if (added == 1) "" else "s"}" else "No new bookmarks found")
+                }
+            }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(cs.background).windowInsetsPadding(WindowInsets.statusBars),
@@ -122,6 +158,21 @@ fun LibraryScreen(
                         items(folders, key = { "f$it" }) { f -> FolderChip(f, folder == f) { folder = f } }
                     }
                 }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (store.bookmarks.isNotEmpty()) {
+                        SheetHeaderButton("Export", primary = false, icon = Icons.Outlined.Download, onClick = {
+                            exportLauncher.launch("zuno-bookmarks.html")
+                        })
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    SheetHeaderButton("Import", primary = true, icon = Icons.Outlined.Upload, onClick = {
+                        importLauncher.launch(arrayOf("text/html", "*/*"))
+                    })
+                }
                 val q = query.trim()
                 val shown = store.bookmarks.filter { b ->
                     (folder == null || b.folder == folder) &&
@@ -146,6 +197,7 @@ fun LibraryScreen(
                                 title = b.title.ifBlank { hostOf(b.url) },
                                 subtitle = listOf(hostOf(b.url), b.folder).filter { it.isNotBlank() }.joinToString(" · "),
                                 badge = hostOf(b.url).ifBlank { b.title },
+                                bitmap = store.faviconForHost(hostOf(b.url)),
                                 onClick = { store.newTab(b.url); onBack() },
                                 onLongClick = { copyToClipboard(context, b.url); store.message("Link copied") },
                             ) {
@@ -189,6 +241,7 @@ fun LibraryScreen(
                                     title = h.title.ifBlank { hostOf(h.url) },
                                     subtitle = listOf(hostOf(h.url), relativeTime(h.time)).filter { it.isNotBlank() }.joinToString(" · "),
                                     badge = hostOf(h.url).ifBlank { h.title },
+                                    bitmap = store.faviconForHost(hostOf(h.url)),
                                     onClick = { store.newTab(h.url); onBack() },
                                     onLongClick = { copyToClipboard(context, h.url); store.message("Link copied") },
                                 ) {
@@ -226,6 +279,7 @@ fun LibraryScreen(
                                 title = c.title.ifBlank { hostOf(c.url) },
                                 subtitle = listOf(hostOf(c.url), relativeTime(c.time)).filter { it.isNotBlank() }.joinToString(" · "),
                                 badge = hostOf(c.url).ifBlank { c.title },
+                                bitmap = store.faviconForHost(hostOf(c.url)),
                                 onClick = { store.restoreClosed(c); onBack() },
                             ) {
                                 SmallRound(Icons.AutoMirrored.Rounded.Undo, "Reopen tab") { store.restoreClosed(c); onBack() }
@@ -337,6 +391,7 @@ private fun LibraryRow(
     badge: String,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    bitmap: android.graphics.Bitmap? = null,
     trailing: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -347,7 +402,7 @@ private fun LibraryRow(
             .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SiteBadge(badge, 44.dp)
+        SiteBadge(badge, 44.dp, bitmap = bitmap)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -452,4 +507,46 @@ private fun historyGroups(entries: List<HistoryEntry>): List<Pair<String, List<H
         buckets.getOrPut(label) { mutableListOf() } += e
     }
     return buckets.entries.map { it.key to it.value }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bookmark import/export (Netscape HTML format, understood by every major browser)
+// ---------------------------------------------------------------------------------------------
+
+private fun htmlEscape(s: String): String = s
+    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+private fun htmlUnescape(s: String): String = s
+    .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    .replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
+
+private fun bookmarksToHtml(marks: List<BookmarkEntry>): String = buildString {
+    append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
+    append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
+    append("<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
+    marks.groupBy { it.folder }.forEach { (folder, items) ->
+        append(" <DT><H3 FOLDED>${htmlEscape(folder)}</H3>\n  <DL><p>\n")
+        items.forEach { b ->
+            append("  <DT><A HREF=\"${htmlEscape(b.url)}\" ADD_DATE=\"${b.created / 1000}\">${htmlEscape(b.title)}</A>\n")
+        }
+        append("  </DL><p>\n")
+    }
+    append("</DL><p>\n")
+}
+
+private fun parseBookmarksHtml(text: String): List<BookmarkEntry> {
+    val opts = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    val folderRegex = Regex("<H3[^>]*>(.*?)</H3>", opts)
+    val linkRegex = Regex("<A\\s[^>]*?HREF\\s*=\\s*\"([^\"]+)\"[^>]*>(.*?)</A>", opts)
+    val tagRegex = Regex("<[^>]+>")
+    val folderEvents = folderRegex.findAll(text).map { m ->
+        m.range.first to htmlUnescape(m.groupValues[1].replace(tagRegex, "").trim()).ifBlank { "Bookmarks" }
+    }.toList()
+    return linkRegex.findAll(text).mapNotNull { m ->
+        val url = htmlUnescape(m.groupValues[1].trim())
+        if (!url.startsWith("http")) return@mapNotNull null
+        val folder = folderEvents.lastOrNull { it.first < m.range.first }?.second ?: "Bookmarks"
+        val title = htmlUnescape(m.groupValues[2].replace(tagRegex, "").trim()).ifBlank { hostOf(url) }
+        BookmarkEntry(url = url, title = title, folder = folder)
+    }.toList()
 }

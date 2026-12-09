@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -13,7 +14,9 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zuno.browser.data.BrowserSettings
@@ -37,10 +40,15 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.GeckoViewPrintDocumentAdapter
+import org.mozilla.geckoview.PictureInPictureController
+import org.mozilla.geckoview.TranslationsController
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebResponse
 import java.io.File
 import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
 
 /** A long-press on page content. */
 data class ContextMenuRequest(val tab: Tab, val linkUri: String?, val srcUri: String?, val title: String?, val isImage: Boolean)
@@ -79,6 +87,13 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     var permissionPrompt by mutableStateOf<SitePermissionPrompt?>(null)
     /** An Android runtime-permission request waiting for the activity launcher in the UI layer. */
     var androidPermissionRequest by mutableStateOf<AndroidPermissionsRequest?>(null)
+    /** Incremented when Gecko asks to enter picture-in-picture; the activity acts on it. */
+    var pipEnterCounter by mutableIntStateOf(0)
+    /** True while the activity is in picture-in-picture mode (UI chrome hides itself). */
+    var inPip by mutableStateOf(false)
+    /** Fetched site icons by host, decoded once and shared by every badge in the UI. */
+    val favicons = mutableStateMapOf<String, Bitmap>()
+    private val failedFaviconHosts = mutableSetOf<String>()
 
     /** Vertical scroll deltas of the selected tab (positive = content moved up / reading down). */
     var onScroll: ((Int) -> Unit)? = null
@@ -139,6 +154,9 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         // Restore the selected tab's page right away; others wake lazily when selected.
         selectedTab?.takeIf { !it.isBlank }?.let { ensureSession(it) }
         GeckoEngine.onShieldReady = { tabs.forEach { t -> t.session?.let { attachShield(t, it) } } }
+        // Warm the favicon cache for restored tabs and saved bookmarks.
+        tabs.filter { !it.private && !it.isBlank }.take(50).forEach { maybeFetchFavicon(it.url) }
+        bookmarks.take(100).forEach { maybeFetchFavicon(it.url) }
     }
 
     private var settingsApplied = false
@@ -627,6 +645,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         }
     }
 
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
     private fun wire(tab: Tab, session: GeckoSession) {
         attachShield(tab, session)
 
@@ -636,6 +655,8 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 tab.progress = 5
                 tab.adsBlocked = 0
                 tab.trackersBlocked = 0
+                tab.detectedLanguage = null
+                tab.translated = false
             }
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false
@@ -674,6 +695,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 if (url == null || url == "about:blank" && tab.url.isNotBlank() && tab.url != "about:blank") return
                 tab.url = url
                 session.settings.useTrackingProtection = !isAllowlisted(url)
+                if (!tab.private) maybeFetchFavicon(url)
                 scheduleSave()
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { tab.canGoBack = canGoBack }
@@ -746,6 +768,31 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 countBlocked(1)
             }
         }
+
+        session.setTranslationsSessionDelegate(object : TranslationsController.SessionTranslation.Delegate {
+            override fun onTranslationStateChange(
+                session: GeckoSession,
+                state: TranslationsController.SessionTranslation.TranslationState?,
+            ) {
+                state?.detectedLanguages?.let { d ->
+                    if (d.isDocLangTagSupported) tab.detectedLanguage = d.docLangTag
+                    tab.translationTarget = d.userLangTag
+                }
+                tab.translated = state?.hasVisibleChange == true
+                if (state?.error != null) message("Translation failed")
+            }
+        })
+
+        session.setPictureInPictureDelegate(object : PictureInPictureController.SessionPictureInPicture.Delegate {
+            override fun onEnterPictureInPicture(session: GeckoSession, placementToken: String) {
+                session.sessionPictureInPicture.setKeepActive(true)
+                pipEnterCounter++
+            }
+
+            override fun onExitPictureInPicture(session: GeckoSession) {
+                session.sessionPictureInPicture.setKeepActive(false)
+            }
+        })
 
         session.historyDelegate = object : GeckoSession.HistoryDelegate {
             override fun onHistoryStateChange(session: GeckoSession, historyList: GeckoSession.HistoryDelegate.HistoryList) {
@@ -978,6 +1025,117 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 message(if (ok) "Screenshot saved to Pictures/Zuno" else "Couldn't save screenshot")
             }
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Translate / picture-in-picture / favicons / bookmark import
+    // -----------------------------------------------------------------------------------------
+
+    /** Translates the selected tab's page into the user's language (downloading the model once). */
+    fun translateSelectedTab() {
+        val tab = selectedTab ?: return
+        val session = tab.session ?: return
+        val from = tab.detectedLanguage
+        if (from.isNullOrBlank()) {
+            message("Couldn't detect this page's language")
+            return
+        }
+        val to = tab.translationTarget?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
+        fun base(tag: String) = tag.substringBefore('-').lowercase(Locale.ROOT)
+        if (base(from) == base(to)) {
+            message("This page is already in your language")
+            return
+        }
+        val translation = session.sessionTranslation ?: run { message("Translation isn't available here"); return }
+        message("Translating…")
+        translation.translate(
+            from,
+            to,
+            TranslationsController.SessionTranslation.TranslationOptions.Builder().downloadModel(true).build(),
+        ).accept({ }, { message("Couldn't translate this page") })
+    }
+
+    /** Restores the selected tab's page to its original language after translating. */
+    fun restoreSelectedTranslation() {
+        val translation = selectedTab?.session?.sessionTranslation ?: return
+        translation.restoreOriginalPage().accept({ }, { message("Couldn't restore the original page") })
+    }
+
+    /** Asks Gecko to put the selected tab's playing video into picture-in-picture, if any. */
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
+    fun enterPipIfVideoPlaying() {
+        val session = selectedTab?.session ?: return
+        if (!MediaHub.isPlaying(session)) return
+        session.sessionPictureInPicture.request().accept({ }, { })
+    }
+
+    fun faviconForHost(host: String): Bitmap? = favicons[host]
+
+    /** Fetches /favicon.ico (then the apple touch icon) for [url]'s host, once, off the main thread. */
+    fun maybeFetchFavicon(url: String) {
+        if (!url.startsWith("http")) return
+        val host = hostOf(url)
+        if (host.isBlank() || host in favicons || host in failedFaviconHosts) return
+        failedFaviconHosts += host
+        scope.launch(Dispatchers.IO) {
+            val bmp = fetchFavicon(host)
+            withContext(Dispatchers.Main) {
+                if (bmp != null) {
+                    favicons[host] = bmp
+                    failedFaviconHosts -= host
+                }
+            }
+        }
+    }
+
+    private fun fetchFavicon(host: String): Bitmap? {
+        for (path in listOf("/favicon.ico", "/apple-touch-icon.png")) {
+            val bmp = runCatching {
+                val conn = (URL("https://$host$path").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Zuno")
+                }
+                if (conn.responseCode != 200) return@runCatching null
+                val bytes = conn.inputStream.use { input ->
+                    val buf = ByteArray(1024)
+                    val out = java.io.ByteArrayOutputStream()
+                    var total = 0
+                    while (total < 512 * 1024) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                    }
+                    out.toByteArray()
+                }
+                val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                val maxDim = 144
+                if (decoded.width > maxDim || decoded.height > maxDim) {
+                    val scale = maxDim.toFloat() / maxOf(decoded.width, decoded.height)
+                    Bitmap.createScaledBitmap(
+                        decoded,
+                        (decoded.width * scale).toInt().coerceAtLeast(1),
+                        (decoded.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    ).also { if (it !== decoded) decoded.recycle() }
+                } else {
+                    decoded
+                }
+            }.getOrNull()
+            if (bmp != null) return bmp
+        }
+        return null
+    }
+
+    /** Merges imported bookmarks, skipping URLs already saved. Returns how many were added. */
+    fun importBookmarks(imported: List<BookmarkEntry>): Int {
+        val existing = bookmarks.map { it.url }.toSet()
+        val fresh = imported.filter { it.url.isNotBlank() && it.url !in existing }
+        bookmarks.addAll(0, fresh)
+        if (fresh.isNotEmpty()) scheduleSave()
+        return fresh.size
     }
 
     private fun recover(tab: Tab) {

@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
@@ -50,7 +51,10 @@ import com.zuno.browser.browser.monogram
 import com.zuno.browser.ui.isAppDark
 import com.zuno.browser.ui.luminousElasticClickable
 
-/** A site's monogram on an expressive shape - Zuno's stand-in for favicons. */
+/**
+ * A site's badge on an expressive shape: its real favicon when [bitmap] is available,
+ * otherwise a monogram letter on the shape.
+ */
 @Composable
 fun SiteBadge(
     label: String,
@@ -58,13 +62,23 @@ fun SiteBadge(
     selected: Boolean = false,
     polygon: RoundedPolygon = MaterialShapes.Cookie9Sided,
     style: TextStyle = if (size >= 44.dp) MaterialTheme.typography.titleLargeEmphasized else MaterialTheme.typography.labelLargeEmphasized,
+    bitmap: android.graphics.Bitmap? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Box(
         Modifier.size(size).clip(polygon.toShape()).background(if (selected) cs.primary else cs.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
-        Text(monogram(label), style = style, color = if (selected) cs.onPrimary else cs.onPrimaryContainer)
+        if (bitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.72f),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+        } else {
+            Text(monogram(label), style = style, color = if (selected) cs.onPrimary else cs.onPrimaryContainer)
+        }
     }
 }
 

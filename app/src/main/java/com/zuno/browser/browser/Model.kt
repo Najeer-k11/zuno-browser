@@ -70,6 +70,10 @@ class Tab(
     /** This tab's own back/forward stack (uri to title), fed by Gecko's HistoryDelegate. */
     var historyStack by mutableStateOf<List<Pair<String, String>>>(emptyList())
     var historyIndex by mutableIntStateOf(-1)
+    /** Translation state from Gecko's translations engine (reset on each page start). */
+    var detectedLanguage by mutableStateOf<String?>(null)
+    var translationTarget by mutableStateOf<String?>(null)
+    var translated by mutableStateOf(false)
     /** Showing the homepage "behind" its first page (after pressing back), like Chrome's new-tab page. */
     var showHome by mutableStateOf(false)
 

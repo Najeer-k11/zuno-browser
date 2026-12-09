@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
@@ -125,10 +126,10 @@ fun shareText(context: Context, text: String, title: String? = null) {
 
 /** Sheet header for a site: 52dp MaterialShapes badge + headlineMediumEmphasized title. */
 @Composable
-private fun SiteHeader(tab: Tab) {
+private fun SiteHeader(store: BrowserStore, tab: Tab) {
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        SiteBadge(tab.host.ifBlank { tab.displayTitle }, 52.dp, selected = true, polygon = MaterialShapes.Cookie7Sided)
+        SiteBadge(tab.host.ifBlank { tab.displayTitle }, 52.dp, selected = true, polygon = MaterialShapes.Cookie7Sided, bitmap = store.faviconForHost(tab.host))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(tab.displayTitle, style = MaterialTheme.typography.headlineSmallEmphasized, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -204,7 +205,7 @@ fun MenuSheet(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = SheetShape) {
         SheetBody {
             if (tab != null && !tab.isBlank) {
-                SiteHeader(tab)
+                SiteHeader(store, tab)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionTile(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.weight(1f), enabled = tab.canGoBack || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goBack() }
                     ActionTile(Icons.AutoMirrored.Outlined.ArrowForward, "Forward", Modifier.weight(1f), enabled = tab.canGoForward || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goForward() }
@@ -234,6 +235,15 @@ fun MenuSheet(
                 }
                 SheetGroup {
                     SheetRow(Icons.Outlined.FindInPage, "Find in page") { onFind() }
+                    SettingsDivider()
+                    SheetRow(
+                        Icons.Outlined.Translate,
+                        if (tab.translated) "Show original" else "Translate",
+                        tab.detectedLanguage?.let { "Detected language: $it" },
+                    ) {
+                        if (tab.translated) store.restoreSelectedTranslation() else store.translateSelectedTab()
+                        onDismiss()
+                    }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
                     if (!tab.private) {
@@ -295,7 +305,7 @@ private fun BackHistorySheet(store: BrowserStore, tab: Tab, onDone: () -> Unit) 
                         }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        SiteBadge(host.ifBlank { title }, 44.dp, selected = i == tab.historyIndex)
+                        SiteBadge(host.ifBlank { title }, 44.dp, selected = i == tab.historyIndex, bitmap = store.faviconForHost(host))
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -324,7 +334,7 @@ fun TabActionsSheet(store: BrowserStore, tab: Tab, onDismiss: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = SheetShape) {
         SheetBody {
-            SiteHeader(tab)
+            SiteHeader(store, tab)
             SheetGroup {
                 SheetSwitchRow(Icons.Outlined.PushPin, "Pinned", "In the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
                 SettingsDivider()

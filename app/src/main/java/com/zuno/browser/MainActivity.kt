@@ -1,10 +1,15 @@
 package com.zuno.browser
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -27,6 +32,10 @@ class MainActivity : ComponentActivity() {
             val theme = if (app.store.privateMode) {
                 settings.theme.copy(darkMode = DarkMode.DARK, dynamicColor = false, palette = Palette.VIOLET)
             } else settings.theme
+            // Gecko asked (via the store) for picture-in-picture: enter it on this activity.
+            LaunchedEffect(app.store.pipEnterCounter) {
+                if (app.store.pipEnterCounter > 0) enterPipNow()
+            }
             ExpressiveTheme(theme) {
                 ZunoRoot(
                     store = app.store,
@@ -45,6 +54,30 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         app.store.saveNow()
+    }
+
+    /** The user is leaving (Home/recents): offer the playing video to picture-in-picture. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        app.store.enterPipIfVideoPlaying()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        app.store.inPip = isInPictureInPictureMode
+    }
+
+    private fun enterPipNow() {
+        if (isInPictureInPictureMode) return
+        val rect = Rect()
+        window.decorView.getGlobalVisibleRect(rect)
+        val builder = PictureInPictureParams.Builder()
+            .setSourceRectHint(rect)
+            .setAspectRatio(Rational(16, 9))
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            builder.setSeamlessResizeEnabled(true)
+        }
+        runCatching { enterPictureInPictureMode(builder.build()) }
     }
 
     /** VIEW (links from other apps), SEND (shared text) and WEB_SEARCH open in a new tab. */
