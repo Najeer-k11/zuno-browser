@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -408,6 +409,7 @@ private fun TabRow(store: BrowserStore, tab: Tab, onSelect: (Tab) -> Unit, onTab
                 }
             }
             if (tab.private) Icon(com.zuno.browser.ui.ZunoIcons.Incognito, "Private", tint = cs.tertiary, modifier = Modifier.padding(horizontal = 4.dp).size(16.dp))
+            if (store.splitTabId == tab.id) Icon(Icons.Filled.Splitscreen, "Split view", tint = cs.primary, modifier = Modifier.padding(horizontal = 4.dp).size(16.dp))
             if (tab.pinned) {
                 Icon(Icons.Rounded.PushPin, "Pinned", tint = cs.primary, modifier = Modifier.padding(horizontal = 10.dp).size(18.dp))
             } else {

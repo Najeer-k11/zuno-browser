@@ -74,6 +74,8 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     val shortcuts = mutableStateListOf<ShortcutEntry>()
     /** Incremented when a download notification is tapped; the UI opens the downloads sheet. */
     var openDownloadsCounter by mutableIntStateOf(0)
+    /** Secondary tab shown beside the selected one in split view, or null when split is off. */
+    var splitTabId by mutableStateOf<String?>(null)
     /** Recently closed tabs, most recent first; reopenable from the library. */
     val closedTabs = mutableStateListOf<ClosedTab>()
     val downloads = Downloads(context, scope) { message(it) }
@@ -312,6 +314,8 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     }
 
     fun selectTab(tab: Tab?) {
+        // Selecting the split pane's tab makes it the primary tab and ends split view.
+        if (tab != null && tab.id == splitTabId) splitTabId = null
         val previous = selectedTab
         // Selecting a tab of the other kind switches the whole app into that mode.
         if (tab != null && tab.private != privateMode) {
@@ -334,6 +338,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     }
 
     fun closeTab(tab: Tab) {
+        if (tab.id == splitTabId) splitTabId = null
         if (!tab.private && !tab.isBlank) recordClosed(tab)
         val wasSelected = tab.id == selectedTabId
         val siblings = when { tab.private -> privateTabs; tab.essential -> essentials; else -> tabsIn(tab.workspaceId) }
@@ -373,6 +378,38 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         if (tab.id == selectedTabId) {
             selectTab(tabsIn(activeWorkspaceId).lastOrNull())
         }
+        scheduleSave()
+    }
+
+    /** Toggles split view with [tab] beside the selected tab. */
+    fun toggleSplit(tab: Tab) {
+        if (splitTabId == tab.id) {
+            clearSplit()
+            return
+        }
+        if (tab.id == selectedTabId) {
+            message("Choose another tab for split view")
+            return
+        }
+        splitTabId = tab.id
+        ensureSession(tab).setActive(true)
+    }
+
+    fun clearSplit() {
+        val pane = tabs.firstOrNull { it.id == splitTabId }
+        splitTabId = null
+        pane?.session?.let { if (!MediaHub.isPlaying(it)) it.setActive(false) }
+    }
+
+    /** Closes every other tab in [tab]'s group (workspace / essentials / private), keeping [tab]. */
+    fun closeOthers(tab: Tab) {
+        val siblings = when {
+            tab.private -> privateTabs
+            tab.essential -> essentials
+            else -> tabsIn(tab.workspaceId)
+        }
+        siblings.filter { it.id != tab.id }.forEach { closeTab(it) }
+        selectTab(tab)
         scheduleSave()
     }
 
@@ -666,7 +703,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
 
     /** Zen-style tab unloading: keep at most [MAX_LIVE] sessions; the rest sleep with saved state. */
     private fun unloadIdleTabs() {
-        val live = tabs.filter { it.session != null && it.id != selectedTabId && !it.private && !MediaHub.isPlaying(it.session) }
+        val live = tabs.filter { it.session != null && it.id != selectedTabId && it.id != splitTabId && !it.private && !MediaHub.isPlaying(it.session) }
             .sortedByDescending { it.lastActive }
         live.drop(MAX_LIVE - 1).forEach { t ->
             t.session?.close()

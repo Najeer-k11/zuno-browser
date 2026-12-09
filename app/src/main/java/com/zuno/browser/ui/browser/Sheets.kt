@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -374,6 +375,14 @@ fun TabActionsSheet(store: BrowserStore, tab: Tab, onDismiss: () -> Unit) {
                 SheetRow(Icons.Outlined.FileCopy, "Duplicate") { store.duplicate(tab); onDismiss() }
                 if (!tab.isBlank) {
                     SettingsDivider()
+                    SheetRow(
+                        Icons.Filled.Splitscreen,
+                        "Split view",
+                        if (store.splitTabId == tab.id) "Tap to close split view" else "Show beside your current tab",
+                    ) { store.toggleSplit(tab); onDismiss() }
+                }
+                if (!tab.isBlank) {
+                    SettingsDivider()
                     SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
                 }
             }
@@ -400,6 +409,9 @@ fun TabActionsSheet(store: BrowserStore, tab: Tab, onDismiss: () -> Unit) {
                         }
                     }
                 }
+            }
+            SheetGroup {
+                SheetRow(Icons.Rounded.Close, "Close other tabs") { store.closeOthers(tab); onDismiss() }
             }
             BigActionButton(
                 "Close tab", { store.closeTab(tab); onDismiss() }, Modifier.fillMaxWidth(),

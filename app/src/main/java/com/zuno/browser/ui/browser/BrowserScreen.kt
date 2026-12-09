@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -60,6 +61,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,9 +85,11 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Switch
+import androidx.compose.material.icons.rounded.Close
 import com.zuno.browser.engine.GeckoEngine
 import com.zuno.browser.ui.BigActionButton
 import com.zuno.browser.ui.SettingIcon
+import com.zuno.browser.ui.elasticClickable
 import com.zuno.browser.ui.glass
 import com.zuno.browser.ui.luminousElasticClickable
 import com.zuno.browser.ui.isAppDark
@@ -153,6 +158,7 @@ fun BrowserScreen(
     val tab = store.selectedTab
     val fullscreen = store.fullscreen
     val inPip = store.inPip
+    val splitTab = store.tabs.firstOrNull { it.id == store.splitTabId && it.id != tab?.id }
     val shieldOn = settings.adBlock
     val showStart = tab == null || tab.isBlank || tab.showHome
 
@@ -369,6 +375,7 @@ fun BrowserScreen(
             finding -> { finding = false; tab?.let { store.clearFind(it) } }
             showSidebar -> showSidebar = false
             fullscreen -> store.exitFullscreen()
+            splitTab != null -> store.clearSplit()
             store.goBack() -> Unit
             else -> activity?.moveTaskToBack(true)
         }
@@ -378,26 +385,38 @@ fun BrowserScreen(
         // 1. Web content.
         val bgArgb = cs.background.toArgb()
         Box(Modifier.fillMaxSize().then(if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))) {
-            AndroidView(
-                factory = { ctx -> GeckoView(ctx).also { geckoView = it } },
-                update = { view ->
-                    @Suppress("UNUSED_EXPRESSION") store.sessionVersion
-                    val s = tab?.session
-                    if (s != null && s.isOpen) {
-                        if (view.session !== s) {
-                            view.setSession(s)
-                            s.compositorController.setClearColor(bgArgb)
+            if (splitTab != null && !fullscreen) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val landscape = maxWidth > maxHeight
+                    Box(Modifier.fillMaxSize()) {
+                        if (landscape) {
+                            Row(Modifier.fillMaxSize()) {
+                                GeckoPane(tab?.session, store.sessionVersion, bgArgb, Modifier.weight(1f).fillMaxHeight()) { geckoView = it }
+                                Box(Modifier.width(3.dp).fillMaxHeight().background(cs.primary.copy(alpha = .35f)))
+                                GeckoPane(splitTab.session, store.sessionVersion, bgArgb, Modifier.weight(1f).fillMaxHeight())
+                            }
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                GeckoPane(tab?.session, store.sessionVersion, bgArgb, Modifier.weight(1f).fillMaxWidth()) { geckoView = it }
+                                Box(Modifier.height(3.dp).fillMaxWidth().background(cs.primary.copy(alpha = .35f)))
+                                GeckoPane(splitTab.session, store.sessionVersion, bgArgb, Modifier.weight(1f).fillMaxWidth())
+                            }
                         }
-                    } else if (view.session != null && (s == null || view.session?.isOpen == false)) {
-                        view.releaseSession()
+                        Box(
+                            Modifier.align(Alignment.Center).size(40.dp).clip(CircleShape).background(cs.errorContainer)
+                                .elasticClickable { store.clearSplit() }
+                                .semantics { contentDescription = "Exit split view" },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Rounded.Close, null, tint = cs.onErrorContainer, modifier = Modifier.size(20.dp)) }
                     }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+                }
+            } else {
+                GeckoPane(tab?.session, store.sessionVersion, bgArgb, Modifier.fillMaxSize()) { geckoView = it }
+            }
         }
 
         // 2. Start page for blank tabs / empty workspaces.
-        AnimatedVisibility(showStart && !inPip, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
+        AnimatedVisibility(showStart && !inPip && splitTab == null, enter = fadeIn(tween(220)), exit = fadeOut(tween(160))) {
             StartPage(
                 store = store,
                 blockedTotal = settings.blockedTotal,
@@ -740,5 +759,31 @@ private fun permKindDescription(kind: PermKind): String = when (kind) {
     PermKind.LOCATION -> "Know your location"
     PermKind.NOTIFICATIONS -> "Show notifications"
     PermKind.STORAGE -> "Store more data on this device"
+}
+
+/** One GeckoView pane bound to [session]; reattaches whenever [version] or the session changes. */
+@Composable
+private fun GeckoPane(
+    session: org.mozilla.geckoview.GeckoSession?,
+    version: Int,
+    bgArgb: Int,
+    modifier: Modifier = Modifier,
+    onView: ((GeckoView) -> Unit)? = null,
+) {
+    AndroidView(
+        factory = { ctx -> GeckoView(ctx).also { onView?.invoke(it) } },
+        update = { view ->
+            @Suppress("UNUSED_EXPRESSION") version
+            if (session != null && session.isOpen) {
+                if (view.session !== session) {
+                    view.setSession(session)
+                    session.compositorController.setClearColor(bgArgb)
+                }
+            } else if (view.session != null && (session == null || view.session?.isOpen == false)) {
+                view.releaseSession()
+            }
+        },
+        modifier = modifier,
+    )
 }
 
