@@ -59,6 +59,9 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +105,7 @@ fun TabSidebar(
     val workspaces = store.workspaces
     val activeIndex = workspaces.indexOfFirst { it.id == store.activeWorkspaceId }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = activeIndex) { workspaces.size }
+    var query by remember { mutableStateOf("") }
 
     // Pager -> store (swipe changes workspace) and store -> pager (switcher taps).
     LaunchedEffect(pager) {
@@ -132,7 +136,7 @@ fun TabSidebar(
             label = "privateSwap",
         ) { isPrivate ->
         if (isPrivate) {
-            PrivatePanel(store, onSelect, onNewTab, onTabActions, onSettings, Modifier.fillMaxSize())
+            PrivatePanel(store, onSelect, onNewTab, onTabActions, onSettings, Modifier.fillMaxSize(), query, onQueryChange = { query = it })
         } else Column(Modifier.fillMaxSize()) {
             // Header: workspace badge + name, settings gear.
             val ws = workspaces.getOrNull(pager.currentPage)
@@ -153,7 +157,9 @@ fun TabSidebar(
                 RoundTonalButton(Icons.Outlined.Settings, "Settings", onSettings)
             }
 
-            Essentials(store, onSelect, onTabActions)
+            SearchField(query, { query = it }, "Search tabs")
+
+            Essentials(store, onSelect, onTabActions, query)
 
             HorizontalPager(
                 state = pager,
@@ -162,7 +168,7 @@ fun TabSidebar(
                 beyondViewportPageCount = 1,
             ) { page ->
                 val w = workspaces.getOrNull(page) ?: return@HorizontalPager
-                WorkspaceTabs(store, w, onSelect, onNewTab, onTabActions)
+                WorkspaceTabs(store, w, onSelect, onNewTab, onTabActions, query)
             }
         }
         }
@@ -190,9 +196,11 @@ private fun PrivatePanel(
     onTabActions: (Tab) -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
-    val tabs = store.privateTabs
+    val tabs = store.privateTabs.filter { query.isBlank() || matchesTab(it, query) }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -209,6 +217,7 @@ private fun PrivatePanel(
             }
             RoundTonalButton(Icons.Outlined.Settings, "Settings", onSettings)
         }
+        SearchField(query, onQueryChange, "Search tabs")
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
@@ -229,7 +238,7 @@ private fun PrivatePanel(
                 }
             }
             items(tabs, key = { it.id }) { tab -> TabRow(store, tab, onSelect, onTabActions, Modifier.animateItem()) }
-            if (tabs.isEmpty()) {
+            if (store.privateTabs.isEmpty()) {
                 item(key = "empty") {
                     Text(
                         "Pages you open here leave no history, and their cookies and site data are deleted when the tabs close.",
@@ -239,7 +248,7 @@ private fun PrivatePanel(
                 }
             }
         }
-        if (tabs.isNotEmpty()) {
+        if (store.privateTabs.isNotEmpty()) {
             val shape = RoundedCornerShape(22.dp)
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(48.dp).clip(shape).background(cs.errorContainer)
@@ -255,8 +264,8 @@ private fun PrivatePanel(
 }
 
 @Composable
-private fun Essentials(store: BrowserStore, onSelect: (Tab) -> Unit, onTabActions: (Tab) -> Unit) {
-    val essentials = store.essentials
+private fun Essentials(store: BrowserStore, onSelect: (Tab) -> Unit, onTabActions: (Tab) -> Unit, query: String = "") {
+    val essentials = store.essentials.filter { query.isBlank() || matchesTab(it, query) }
     if (essentials.isEmpty()) return
     val cs = MaterialTheme.colorScheme
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -296,9 +305,10 @@ private fun WorkspaceTabs(
     onSelect: (Tab) -> Unit,
     onNewTab: () -> Unit,
     onTabActions: (Tab) -> Unit,
+    query: String = "",
 ) {
     val cs = MaterialTheme.colorScheme
-    val all = store.tabsIn(ws.id)
+    val all = store.tabsIn(ws.id).filter { query.isBlank() || matchesTab(it, query) }
     val pinned = emptyList<Tab>()   // pinned tabs live in the grid above
     val today = all
     LazyColumn(
@@ -408,6 +418,12 @@ private fun TabRow(store: BrowserStore, tab: Tab, onSelect: (Tab) -> Unit, onTab
             }
         }
     }
+}
+
+/** Sidebar tab-search matching: title, host, or full URL, case-insensitive. */
+private fun matchesTab(tab: Tab, query: String): Boolean {
+    val q = query.trim()
+    return q.isEmpty() || tab.displayTitle.contains(q, true) || tab.host.contains(q, true) || tab.url.contains(q, true)
 }
 
 /** Bottom row of workspace icons; the active one sits on a springing Cookie9Sided. */

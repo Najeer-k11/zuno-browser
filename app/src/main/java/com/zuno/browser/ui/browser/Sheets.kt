@@ -35,6 +35,9 @@ import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -88,6 +92,26 @@ import com.zuno.browser.ui.luminousElasticClickable
 fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("link", text))
+}
+
+/** Pins a home-screen shortcut that opens [tab]'s site in Zuno. Returns the confirmation message. */
+fun addToHomeScreen(context: Context, tab: Tab): String {
+    if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
+        return "Your launcher doesn't support home-screen shortcuts"
+    }
+    val intent = Intent(context, com.zuno.browser.MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        data = android.net.Uri.parse(tab.url)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(context, "site-${tab.url.hashCode()}")
+        .setShortLabel(tab.displayTitle.take(24))
+        .setLongLabel(tab.displayTitle)
+        .setIcon(androidx.core.graphics.drawable.IconCompat.createWithResource(context, com.zuno.browser.R.mipmap.ic_launcher))
+        .setIntent(intent)
+        .build()
+    androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(context, info, null)
+    return "Shortcut added to your home screen"
 }
 
 fun shareText(context: Context, text: String, title: String? = null) {
@@ -170,6 +194,7 @@ fun MenuSheet(
     onNewPrivate: () -> Unit,
     onDismiss: () -> Unit,
     onLibrary: (LibraryTab) -> Unit = {},
+    onScreenshot: (fullPage: Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val active = store.downloads.activeCount
@@ -195,6 +220,17 @@ fun MenuSheet(
                     SheetSwitchRow(Icons.Outlined.PushPin, "Pin tab", "Keep it in the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
                     SettingsDivider()
                     SheetRow(Icons.Outlined.Home, "Home") { showBackHistory = false; onDismiss(); store.goHome() }
+                }
+                SheetGroup {
+                    SheetRow(Icons.Outlined.Print, "Print") { store.printTab(tab); onDismiss() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.PictureAsPdf, "Save as PDF") { store.saveTabAsPdf(tab); onDismiss() }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.PhotoCamera, "Screenshot") { onScreenshot(false) }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.PhotoCamera, "Full-page screenshot") { onScreenshot(true) }
+                    SettingsDivider()
+                    SheetRow(Icons.Rounded.Add, "Add to Home screen") { store.message(addToHomeScreen(context, tab)); onDismiss() }
                 }
                 SheetGroup {
                     SheetRow(Icons.Outlined.FindInPage, "Find in page") { onFind() }

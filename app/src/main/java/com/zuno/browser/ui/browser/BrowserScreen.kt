@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -63,13 +64,25 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.zuno.browser.browser.BrowserStore
+import com.zuno.browser.browser.PermKind
+import com.zuno.browser.browser.SitePermissionPrompt
 import com.zuno.browser.browser.Tab
 import com.zuno.browser.browser.Workspace
 import com.zuno.browser.data.BrowserSettings
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material3.Switch
 import com.zuno.browser.engine.GeckoEngine
 import com.zuno.browser.ui.BigActionButton
+import com.zuno.browser.ui.SettingIcon
 import com.zuno.browser.ui.glass
+import com.zuno.browser.ui.luminousElasticClickable
 import com.zuno.browser.ui.isAppDark
 import com.zuno.browser.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
@@ -181,6 +194,18 @@ fun BrowserScreen(
         if (needsPermission && android.os.Build.VERSION.SDK_INT >= 33) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    // Gecko site permissions: bridge Android runtime requests into the activity-result launcher.
+    val androidPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val req = store.androidPermissionRequest
+        store.androidPermissionRequest = null
+        req?.callback?.invoke(results)
+    }
+    LaunchedEffect(store.androidPermissionRequest) {
+        store.androidPermissionRequest?.let { androidPermLauncher.launch(it.permissions) }
+    }
+
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { store.messages.collect { snackbar.showSnackbar(it) } }
 
@@ -212,6 +237,15 @@ fun BrowserScreen(
 
     // GeckoView instance (kept for the life of the screen).
     var geckoView by remember { mutableStateOf<GeckoView?>(null) }
+
+    fun screenshot(fullPage: Boolean) {
+        val view = geckoView ?: run { store.message("Page isn't loaded yet"); return }
+        val req = if (fullPage) view.captureFullPage() else view.capturePixels()
+        req.accept(
+            { bmp -> if (bmp != null) store.saveScreenshot(bmp) else store.message("Couldn't capture screenshot") },
+            { store.message("Couldn't capture screenshot") },
+        )
+    }
     // GeckoView's SurfaceView is destroyed while the app is in the background; on return Gecko
     // only repainted part of it (the rest stayed black). Normally we pause the session with the
     // activity, which forces a full composite on resume. A tab playing media is kept active instead
@@ -452,6 +486,7 @@ fun BrowserScreen(
             onNewPrivate = { showMenu = false; store.switchPrivateMode(!store.privateMode) },
             onDismiss = { showMenu = false },
             onLibrary = { showMenu = false; openLibrary(it) },
+            onScreenshot = { fullPage -> showMenu = false; screenshot(fullPage) },
         )
     }
     if (showSiteInfo && tab != null) {
@@ -480,6 +515,12 @@ fun BrowserScreen(
     }
     store.contextMenu?.let { req -> ContextMenuSheet(store, req) { store.contextMenu = null } }
     store.prompt?.let { p -> PromptHost(p) { if (store.prompt === p) store.prompt = null } }
+    store.permissionPrompt?.let { p ->
+        SitePermissionDialog(p) { allowed, remember ->
+            store.permissionPrompt = null
+            p.respond(allowed, remember)
+        }
+    }
 }
 
 /** Scrim + glass panel sliding in from the left, spring-driven; drag the scrim left to close. */
@@ -524,5 +565,65 @@ private fun SidebarOverlay(open: Boolean, onClose: () -> Unit, content: @Composa
                 .glass(panelShape, if (dark) cs.surfaceContainer.copy(alpha = .97f) else cs.surfaceContainerLow.copy(alpha = .97f), .88f, shadowElevation = 24.dp),
         ) { content() }
     }
+}
+
+/** Expressive prompt for a site asking to use the camera, microphone, location, and so on. */
+@Composable
+private fun SitePermissionDialog(prompt: SitePermissionPrompt, onChoose: (allowed: Boolean, remember: Boolean) -> Unit) {
+    var remember by remember(prompt) { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    com.zuno.browser.ui.ExpressiveDialog(
+        onDismiss = { onChoose(false, remember) },
+        icon = permKindIcon(prompt.kinds.first()),
+        title = "${prompt.host} wants access",
+        text = "Allow this site to use the following?",
+        confirmLabel = "Allow",
+        dismissLabel = "Block",
+        onConfirm = { onChoose(true, remember) },
+    ) {
+        Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+            prompt.kinds.forEach { kind ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.primary.copy(alpha = .055f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingIcon(permKindIcon(kind))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(kind.label, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                        Text(permKindDescription(kind), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                    .luminousElasticClickable(shape = RoundedCornerShape(20.dp), onClick = { remember = !remember })
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SettingIcon(Icons.Outlined.History)
+                Spacer(Modifier.width(14.dp))
+                Text("Remember for this site", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
+                Switch(checked = remember, onCheckedChange = { remember = it })
+            }
+        }
+    }
+}
+
+private fun permKindIcon(kind: PermKind): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
+    PermKind.CAMERA -> Icons.Outlined.PhotoCamera
+    PermKind.MICROPHONE -> Icons.Outlined.Mic
+    PermKind.LOCATION -> Icons.Outlined.LocationOn
+    PermKind.NOTIFICATIONS -> Icons.Outlined.Notifications
+    PermKind.STORAGE -> Icons.Outlined.Storage
+}
+
+private fun permKindDescription(kind: PermKind): String = when (kind) {
+    PermKind.CAMERA -> "Take photos and record video"
+    PermKind.MICROPHONE -> "Record audio"
+    PermKind.LOCATION -> "Know your location"
+    PermKind.NOTIFICATIONS -> "Show notifications"
+    PermKind.STORAGE -> "Store more data on this device"
 }
 

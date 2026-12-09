@@ -27,6 +27,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.WebResponse
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -116,67 +117,21 @@ class Downloads(
         items.add(0, item)
         message("Downloading $name…")
 
+        launchDownload(item, body)
+    }
+
+    /** Saves an already-available stream (e.g. the printed page as PDF) into Downloads. */
+    fun saveStream(input: InputStream, name: String, mime: String, private: Boolean) {
+        val item = DownloadItem(name = name, url = "", mime = mime, private = private)
+        items.add(0, item)
+        message("Saving $name…")
+        launchDownload(item, input)
+    }
+
+    private fun launchDownload(item: DownloadItem, input: InputStream) {
         item.job = scope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
-                    var pending: Uri? = null
-                    var target: File? = null
-                    try {
-                        val out = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val values = ContentValues().apply {
-                                put(MediaStore.Downloads.DISPLAY_NAME, name)
-                                put(MediaStore.Downloads.MIME_TYPE, mime)
-                                put(MediaStore.Downloads.IS_PENDING, 1)
-                            }
-                            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("insert")
-                            pending = uri
-                            // MediaStore renames duplicates ("file (1).pdf"); show the real name.
-                            displayName(uri)?.let { real -> withContext(Dispatchers.Main) { item.name = real } }
-                            withContext(Dispatchers.Main) { item.location = uri.toString() }
-                            resolver.openOutputStream(uri) ?: error("open")
-                        } else {
-                            val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-                            val f = uniqueFile(dir, name)
-                            target = f
-                            withContext(Dispatchers.Main) { item.name = f.name; item.location = f.absolutePath }
-                            f.outputStream()
-                        }
-                        out.use { o ->
-                            body.use { input ->
-                                val buf = ByteArray(64 * 1024)
-                                var done = 0L
-                                var lastTick = 0L
-                                while (true) {
-                                    ensureActive()
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    o.write(buf, 0, n)
-                                    done += n
-                                    val now = System.currentTimeMillis()
-                                    if (now - lastTick > 120) {
-                                        lastTick = now
-                                        val d = done
-                                        withContext(Dispatchers.Main) { item.received = d }
-                                    }
-                                }
-                                val d = done
-                                withContext(Dispatchers.Main) { item.received = d; if (item.total <= 0) item.total = d }
-                            }
-                        }
-                        pending?.let { uri ->
-                            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-                        }
-                    } catch (t: Throwable) {
-                        runCatching { body.close() }
-                        pending?.let { runCatching { resolver.delete(it, null, null) } }
-                        target?.delete()
-                        throw t
-                    }
-                }
-            }
+            val err = writeDownload(item, input)
             item.job = null
-            val err = result.exceptionOrNull()
             when {
                 err == null -> { item.status = DownloadStatus.DONE; message("Saved ${item.name} to Downloads") }
                 err is CancellationException -> { item.status = DownloadStatus.CANCELLED; item.location = null }
@@ -184,6 +139,69 @@ class Downloads(
             }
             save()
         }
+    }
+
+    /** Streams [input] into the public Downloads folder. Returns null on success, the error otherwise. */
+    private suspend fun writeDownload(item: DownloadItem, input: InputStream): Throwable? = try {
+        withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            var pending: Uri? = null
+            var target: File? = null
+            try {
+                val out = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, item.name)
+                        put(MediaStore.Downloads.MIME_TYPE, item.mime)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("insert")
+                    pending = uri
+                    // MediaStore renames duplicates ("file (1).pdf"); show the real name.
+                    displayName(uri)?.let { real -> withContext(Dispatchers.Main) { item.name = real } }
+                    withContext(Dispatchers.Main) { item.location = uri.toString() }
+                    resolver.openOutputStream(uri) ?: error("open")
+                } else {
+                    val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+                    val f = uniqueFile(dir, item.name)
+                    target = f
+                    withContext(Dispatchers.Main) { item.name = f.name; item.location = f.absolutePath }
+                    f.outputStream()
+                }
+                out.use { o ->
+                    input.use { stream ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        var lastTick = 0L
+                        while (true) {
+                            ensureActive()
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            o.write(buf, 0, n)
+                            done += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastTick > 120) {
+                                lastTick = now
+                                val d = done
+                                withContext(Dispatchers.Main) { item.received = d }
+                            }
+                        }
+                        val d = done
+                        withContext(Dispatchers.Main) { item.received = d; if (item.total <= 0) item.total = d }
+                    }
+                }
+                pending?.let { uri ->
+                    resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                }
+            } catch (t: Throwable) {
+                runCatching { input.close() }
+                pending?.let { runCatching { resolver.delete(it, null, null) } }
+                target?.delete()
+                throw t
+            }
+        }
+        null
+    } catch (t: Throwable) {
+        t
     }
 
     fun cancel(item: DownloadItem) {

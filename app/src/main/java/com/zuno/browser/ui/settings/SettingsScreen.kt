@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Https
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zuno.browser.BuildConfig
 import com.zuno.browser.browser.BrowserStore
+import com.zuno.browser.browser.PermKind
 import com.zuno.browser.browser.monogram
 import com.zuno.browser.data.BrowserSettings
 import com.zuno.browser.data.SearchEngine
@@ -112,6 +114,7 @@ fun SettingsScreen(
     val cs = MaterialTheme.colorScheme
     var enginePicker by remember { mutableStateOf(false) }
     var allowDialog by remember { mutableStateOf(false) }
+    var sitePermDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
     var extensions by remember { mutableStateOf<List<WebExtension>>(emptyList()) }
     var installing by remember { mutableStateOf(false) }
@@ -194,6 +197,7 @@ fun SettingsScreen(
             val ubo = extensions.firstOrNull { it.id == GeckoEngine.UBO_ID }
             val rows = buildList<@Composable () -> Unit> {
                 add { NavRow(Icons.Outlined.Block, "Allowed sites", if (settings.allowlist.isEmpty()) "None" else "${settings.allowlist.size} paused") { allowDialog = true } }
+                add { NavRow(Icons.Outlined.Security, "Site permissions", if (settings.sitePermissions.isEmpty()) "None remembered" else "${settings.sitePermissions.size} remembered") { sitePermDialog = true } }
                 add {
                     NavRow(
                         Icons.Outlined.Extension, "uBlock Origin",
@@ -298,6 +302,44 @@ fun SettingsScreen(
                             Box(
                                 Modifier.size(44.dp).clip(CircleShape).elasticClickable { onUpdate { it.copy(allowlist = it.allowlist - host) } }
                                     .semantics { contentDescription = "Remove $host" },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (sitePermDialog) {
+        ExpressiveDialog(
+            onDismiss = { sitePermDialog = false },
+            icon = Icons.Outlined.Security,
+            title = "Site permissions",
+            text = if (settings.sitePermissions.isEmpty()) "No remembered decisions. When a site asks for your camera, microphone or location, you can allow or block it and choose to remember the choice here." else "Remembered choices, per site. Remove one and Zuno will ask again next time.",
+            confirmLabel = "Done",
+        ) {
+            if (settings.sitePermissions.isNotEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    settings.sitePermissions.sorted().forEach { entry ->
+                        val decoded = PermKind.decode(entry)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainerHighest).padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(decoded?.first ?: entry, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    if (decoded != null) "${decoded.second.label} · ${if (decoded.third) "Allowed" else "Blocked"}" else entry,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (decoded?.third == false) cs.error else cs.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape).elasticClickable { store.clearSitePermission(entry) }
+                                    .semantics { contentDescription = "Forget $entry" },
                                 contentAlignment = Alignment.Center,
                             ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                         }

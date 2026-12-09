@@ -1,9 +1,17 @@
 package com.zuno.browser.browser
 
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -27,9 +36,11 @@ import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoViewPrintDocumentAdapter
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebResponse
 import java.io.File
+import java.io.InputStream
 
 /** A long-press on page content. */
 data class ContextMenuRequest(val tab: Tab, val linkUri: String?, val srcUri: String?, val title: String?, val isImage: Boolean)
@@ -64,6 +75,10 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         private set
     var prompt by mutableStateOf<PromptRequest?>(null)
     var contextMenu by mutableStateOf<ContextMenuRequest?>(null)
+    /** A site-permission prompt waiting for the user (camera/mic/location/…) in the UI layer. */
+    var permissionPrompt by mutableStateOf<SitePermissionPrompt?>(null)
+    /** An Android runtime-permission request waiting for the activity launcher in the UI layer. */
+    var androidPermissionRequest by mutableStateOf<AndroidPermissionsRequest?>(null)
 
     /** Vertical scroll deltas of the selected tab (positive = content moved up / reading down). */
     var onScroll: ((Int) -> Unit)? = null
@@ -739,8 +754,230 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             }
         }
 
+        session.permissionDelegate = permissionDelegate(tab)
+        session.printDelegate = object : GeckoSession.PrintDelegate {
+            override fun onPrint(session: GeckoSession) { printTab(tab) }
+            override fun onPrint(pdfInputStream: InputStream) { printStream(pdfInputStream, tab) }
+            override fun onPrintWithStatus(pdfInputStream: InputStream): GeckoResult<Boolean> {
+                val finish = GeckoResult<Boolean>()
+                try {
+                    val pm = context.getSystemService(PrintManager::class.java)
+                    pm.print(
+                        tab.displayTitle.ifBlank { "Document" },
+                        GeckoViewPrintDocumentAdapter(pdfInputStream, context, finish),
+                        PrintAttributes.Builder().build(),
+                    )
+                } catch (e: Exception) {
+                    finish.completeExceptionally(e)
+                }
+                return finish
+            }
+        }
+
         session.promptDelegate = Prompts(this)
         session.mediaSessionDelegate = MediaHub.delegate { tab.host }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Site permissions: Gecko asks via PermissionDelegate; the UI shows the prompt and runs the
+    // Android runtime-permission launcher. Decisions can be remembered per site (never from
+    // private tabs, so a private visit can't leak into the stored list).
+    // -----------------------------------------------------------------------------------------
+
+    fun sitePermissionDecision(host: String, kind: PermKind): Boolean? {
+        if (host.isBlank()) return null
+        val perms = settings.sitePermissions
+        if (kind.encode(host, true) in perms) return true
+        if (kind.encode(host, false) in perms) return false
+        return null
+    }
+
+    fun setSitePermission(host: String, kind: PermKind, allowed: Boolean) {
+        if (host.isBlank()) return
+        scope.launch {
+            repo.update { s ->
+                s.copy(sitePermissions = (s.sitePermissions - kind.encode(host, true) - kind.encode(host, false)) + kind.encode(host, allowed))
+            }
+        }
+    }
+
+    fun clearSitePermission(entry: String) {
+        scope.launch { repo.update { it.copy(sitePermissions = it.sitePermissions - entry) } }
+    }
+
+    private fun promptSitePermission(host: String, kinds: List<PermKind>, respond: (Boolean, Boolean) -> Unit) {
+        permissionPrompt?.respond(false, false)
+        permissionPrompt = SitePermissionPrompt(host, kinds, respond)
+    }
+
+    /** Bridges Gecko's Android-permission requests to the UI layer's activity-result launcher. */
+    fun requestAndroidPermissions(permissions: Array<String>, callback: (Map<String, Boolean>) -> Unit) {
+        androidPermissionRequest?.callback?.invoke(emptyMap())
+        androidPermissionRequest = AndroidPermissionsRequest(permissions, callback)
+    }
+
+    private fun isAndroidGranted(permission: String): Boolean {
+        if (permission == android.Manifest.permission.POST_NOTIFICATIONS && Build.VERSION.SDK_INT < 33) return true
+        return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
+    private fun permissionDelegate(tab: Tab): GeckoSession.PermissionDelegate {
+        return object : GeckoSession.PermissionDelegate {
+            override fun onAndroidPermissionsRequest(
+                session: GeckoSession,
+                permissions: Array<String>?,
+                callback: GeckoSession.PermissionDelegate.Callback,
+            ) {
+                val missing = permissions.orEmpty().filter { !isAndroidGranted(it) }
+                if (missing.isEmpty()) {
+                    callback.grant()
+                    return
+                }
+                requestAndroidPermissions(missing.toTypedArray()) { results ->
+                    val fine = android.Manifest.permission.ACCESS_FINE_LOCATION
+                    val coarse = android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    val granted = missing.all { p -> results[p] == true || (p == fine && results[coarse] == true) }
+                    if (granted) callback.grant() else callback.reject()
+                }
+            }
+
+            override fun onContentPermissionRequest(
+                session: GeckoSession,
+                perm: GeckoSession.PermissionDelegate.ContentPermission,
+            ): GeckoResult<Int> {
+                val kind = when (perm.permission) {
+                    GeckoSession.PermissionDelegate.PERMISSION_GEOLOCATION -> PermKind.LOCATION
+                    GeckoSession.PermissionDelegate.PERMISSION_DESKTOP_NOTIFICATION -> PermKind.NOTIFICATIONS
+                    GeckoSession.PermissionDelegate.PERMISSION_PERSISTENT_STORAGE -> PermKind.STORAGE
+                    // Everything else (autoplay, DRM media keys, storage access, …) keeps
+                    // Gecko's own default policy, like Firefox's delegate does.
+                    else -> return GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_PROMPT)
+                }
+                val host = hostOf(perm.uri)
+                return when (sitePermissionDecision(host, kind)) {
+                    true -> GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
+                    false -> GeckoResult.fromValue(GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+                    null -> {
+                        val result = GeckoResult<Int>()
+                        perm.notifyShown()
+                        promptSitePermission(host, listOf(kind)) { allowed, remember ->
+                            if (remember && !tab.private) setSitePermission(host, kind, allowed)
+                            result.complete(
+                                if (allowed) GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW
+                                else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY,
+                            )
+                        }
+                        result
+                    }
+                }
+            }
+
+            override fun onMediaPermissionRequest(
+                session: GeckoSession,
+                uri: String,
+                video: Array<GeckoSession.PermissionDelegate.MediaSource>?,
+                audio: Array<GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback,
+            ) {
+                val host = hostOf(uri)
+                val camVideo = video?.filter { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_CAMERA }.orEmpty()
+                val hasCam = camVideo.isNotEmpty()
+                val hasMic = !audio.isNullOrEmpty()
+                val hasScreen = video?.any { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_SCREEN } == true
+                if (hasScreen && !hasCam) {
+                    message("Screen sharing isn't supported in Zuno yet")
+                    callback.reject()
+                    return
+                }
+                if (!hasCam && !hasMic) {
+                    callback.reject()
+                    return
+                }
+                val kinds = mutableListOf<PermKind>().apply {
+                    if (hasCam) add(PermKind.CAMERA)
+                    if (hasMic) add(PermKind.MICROPHONE)
+                }
+                val grant = { callback.grant(camVideo.firstOrNull(), audio?.firstOrNull()) }
+                when {
+                    kinds.any { sitePermissionDecision(host, it) == false } -> callback.reject()
+                    kinds.all { sitePermissionDecision(host, it) == true } -> grant()
+                    else -> promptSitePermission(host, kinds) { allowed, remember ->
+                        if (remember && !tab.private) kinds.forEach { setSitePermission(host, it, allowed) }
+                        if (allowed) grant() else callback.reject()
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Print / PDF / screenshots
+    // -----------------------------------------------------------------------------------------
+
+    fun printTab(tab: Tab) {
+        val session = tab.session ?: run { message("Page isn't loaded yet"); return }
+        session.saveAsPdf().accept(
+            { stream -> if (stream != null) printStream(stream, tab) else message("Couldn't print this page") },
+            { message("Couldn't print this page") },
+        )
+    }
+
+    fun printStream(stream: InputStream, tab: Tab) {
+        try {
+            val pm = context.getSystemService(PrintManager::class.java)
+            pm.print(
+                tab.displayTitle.ifBlank { "Document" },
+                GeckoViewPrintDocumentAdapter(stream, context),
+                PrintAttributes.Builder().build(),
+            )
+        } catch (e: Exception) {
+            message("Couldn't print this page")
+        }
+    }
+
+    fun saveTabAsPdf(tab: Tab) {
+        val session = tab.session ?: run { message("Page isn't loaded yet"); return }
+        session.saveAsPdf().accept(
+            { stream ->
+                if (stream != null) downloads.saveStream(stream, pdfFileName(tab), "application/pdf", tab.private)
+                else message("Couldn't save this page as PDF")
+            },
+            { message("Couldn't save this page as PDF") },
+        )
+    }
+
+    private fun pdfFileName(tab: Tab): String {
+        val base = tab.displayTitle.ifBlank { tab.host }
+            .replace(Regex("[^A-Za-z0-9 _-]+"), "").trim().trim('-', '_', ' ')
+            .ifBlank { "Page" }
+        return "${base.take(60)}.pdf"
+    }
+
+    /** Saves a captured page bitmap into Pictures/Zuno. */
+    fun saveScreenshot(bitmap: Bitmap) {
+        scope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val name = "Zuno-${System.currentTimeMillis()}.png"
+                val resolver = context.contentResolver
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Zuno")
+                    }
+                    val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("insert")
+                    resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } ?: error("open")
+                } else {
+                    val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "Zuno").apply { mkdirs() }
+                    File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                bitmap.recycle()
+            }.isSuccess
+            withContext(Dispatchers.Main) {
+                message(if (ok) "Screenshot saved to Pictures/Zuno" else "Couldn't save screenshot")
+            }
+        }
     }
 
     private fun recover(tab: Tab) {

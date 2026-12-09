@@ -330,40 +330,6 @@ private fun FolderChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Address-bar style search field used to filter the bookmarks/history lists. */
-@Composable
-private fun SearchField(value: String, onChange: (String) -> Unit, hint: String) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(26.dp)).background(cs.primary.copy(alpha = .055f))
-            .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.Search, null, tint = cs.primary, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant.copy(alpha = .6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.titleMedium.copy(color = cs.onSurface),
-                cursorBrush = SolidColor(cs.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (value.isNotEmpty()) {
-            Box(
-                Modifier.size(36.dp).clip(CircleShape)
-                    .luminousElasticClickable(shape = CircleShape, onClick = { onChange("") })
-                    .semantics { contentDescription = "Clear search" },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
-        }
-    }
-}
-
 @Composable
 private fun LibraryRow(
     title: String,

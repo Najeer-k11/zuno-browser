@@ -45,6 +45,8 @@ data class BrowserSettings(
     val javaScript: Boolean = true,
     /** Hosts (no www.) where blocking is off. */
     val allowlist: Set<String> = emptySet(),
+    /** Remembered per-site permission decisions, encoded "host|kind|allow|deny" (see PermKind). */
+    val sitePermissions: Set<String> = emptySet(),
     val blockedTotal: Long = 0,
     val onboarded: Boolean = false,
     /** The one-time "add uBlock Origin" suggestion has been shown (or uBO was already there). */
@@ -67,6 +69,7 @@ class SettingsRepository(private val context: Context) {
         val bgPlay = booleanPreferencesKey("background_play")
         val js = booleanPreferencesKey("javascript")
         val allow = stringSetPreferencesKey("allowlist")
+        val sitePerms = stringSetPreferencesKey("site_permissions")
         val blocked = longPreferencesKey("blocked_total")
         val onboarded = booleanPreferencesKey("onboarded")
         val uboPrompted = booleanPreferencesKey("ubo_prompted")
@@ -91,6 +94,7 @@ class SettingsRepository(private val context: Context) {
         backgroundPlay = this[K.bgPlay] ?: true,
         javaScript = this[K.js] ?: true,
         allowlist = this[K.allow] ?: emptySet(),
+        sitePermissions = this[K.sitePerms] ?: emptySet(),
         blockedTotal = this[K.blocked] ?: 0L,
         onboarded = this[K.onboarded] ?: false,
         uboPrompted = this[K.uboPrompted] ?: false,
@@ -113,6 +117,7 @@ class SettingsRepository(private val context: Context) {
             p[K.bgPlay] = s.backgroundPlay
             p[K.js] = s.javaScript
             p[K.allow] = s.allowlist
+            p[K.sitePerms] = s.sitePermissions
             p[K.blocked] = s.blockedTotal
             p[K.onboarded] = s.onboarded
             p[K.uboPrompted] = s.uboPrompted
