@@ -132,6 +132,7 @@ dependencies {
     implementation(libs.androidx.graphics.shapes)
 
     implementation(libs.geckoview)
+    implementation(libs.zxing.core)
     implementation(libs.androidx.media)
 
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -140,6 +140,7 @@ fun BrowserScreen(
     var showSettings by remember { mutableStateOf(false) }
     var libraryOpen by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
+    var showQrScan by remember { mutableStateOf(false) }
     var libraryInitial by remember { mutableStateOf(LibraryTab.BOOKMARKS) }
     fun openLibrary(t: LibraryTab) { libraryInitial = t; libraryOpen = true }
     var tabActions by remember { mutableStateOf<Tab?>(null) }
@@ -540,6 +541,7 @@ fun BrowserScreen(
             onDismiss = { showMenu = false },
             onLibrary = { showMenu = false; openLibrary(it) },
             onScreenshot = { fullPage -> showMenu = false; screenshot(fullPage) },
+            onScanQr = { showMenu = false; showQrScan = true },
         )
     }
     if (showSiteInfo && tab != null) {
@@ -573,6 +575,15 @@ fun BrowserScreen(
             store.permissionPrompt = null
             p.respond(allowed, remember)
         }
+    }
+    if (showQrScan) {
+        QrScanSheet(
+            onDismiss = { showQrScan = false },
+            onResult = { text ->
+                showQrScan = false
+                if (text.startsWith("http")) store.newTab(text) else store.submit(text, newTab = true)
+            },
+        )
     }
 
     if (locked) {

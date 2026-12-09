@@ -69,6 +69,7 @@ object GeckoEngine {
             .javaScriptEnabled(settings.javaScript)
             .allowInsecureConnections(if (settings.httpsOnly) GeckoRuntimeSettings.HTTPS_ONLY else GeckoRuntimeSettings.ALLOW_ALL)
             .preferredColorScheme(GeckoRuntimeSettings.COLOR_SCHEME_SYSTEM)
+            .fontSizeFactor(fontFactor(settings.textScale))
             .consoleOutput(false)
             .aboutConfigEnabled(true)
             .build()
@@ -81,6 +82,9 @@ object GeckoEngine {
         installShield()
         installReader()
     }
+
+    /** 100% maps to 0 (feature disabled = unchanged); anything else is a straight text zoom. */
+    private fun fontFactor(percent: Int): Float = if (percent == 100) 0f else percent / 100f
 
     private fun trackingCategories(strict: Boolean): Int {
         val base = ContentBlocking.AntiTracking.AD or ContentBlocking.AntiTracking.ANALYTIC or
@@ -108,6 +112,7 @@ object GeckoEngine {
         if (old?.globalPrivacyControl != settings.globalPrivacyControl) rs.setGlobalPrivacyControl(settings.globalPrivacyControl)
         if (old?.cookieBanners != settings.cookieBanners) setCookieBannerMode(settings.cookieBanners)
         if (old?.secureDns != settings.secureDns || old?.blockImages != settings.blockImages) applyDnsAndImagePrefs(settings)
+        if (old?.textScale != settings.textScale) runCatching { rs.setFontSizeFactor(fontFactor(settings.textScale)) }
         if (old?.adBlock != settings.adBlock || old.allowlist != settings.allowlist || old.backgroundPlay != settings.backgroundPlay || old.pullToRefresh != settings.pullToRefresh) pushShieldConfig()
     }
 
@@ -191,13 +196,24 @@ object GeckoEngine {
     }
 
     /** One-tap install of uBlock Origin from addons.mozilla.org, for users wanting full filter lists. */
-    fun installUBlockOrigin(onDone: (Result<String>) -> Unit) {
+    fun installUBlockOrigin(onDone: (Result<String>) -> Unit) =
+        installExtension("https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi", "uBlock Origin", onDone)
+
+    /** Installs an extension from an .xpi URL (install prompts are auto-accepted: the user tapped Install). */
+    fun installExtension(url: String, fallbackName: String, onDone: (Result<String>) -> Unit) {
         runtime.webExtensionController
-            .install("https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi")
+            .install(url)
             .accept(
-                { ext -> onDone(Result.success(ext?.metaData?.name ?: "uBlock Origin")) },
+                { ext -> onDone(Result.success(ext?.metaData?.name ?: fallbackName)) },
                 { e -> onDone(Result.failure(e ?: Exception("Install failed"))) },
             )
+    }
+
+    /** Enables or disables an installed extension, returning the updated metadata. */
+    fun setExtensionEnabled(ext: WebExtension, enabled: Boolean, onDone: (WebExtension.MetaData?) -> Unit) {
+        val source = WebExtensionController.EnableSource.USER
+        val request = if (enabled) runtime.webExtensionController.enable(ext, source) else runtime.webExtensionController.disable(ext, source)
+        request.accept({ updated -> onDone(updated?.metaData ?: ext.metaData) }, { onDone(null) })
     }
 
     fun listUserExtensions(onResult: (List<WebExtension>) -> Unit) {

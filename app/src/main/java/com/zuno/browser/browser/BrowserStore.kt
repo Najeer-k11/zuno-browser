@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zuno.browser.data.BrowserSettings
 import com.zuno.browser.data.SettingsRepository
+import com.zuno.browser.data.activeEngine
 import com.zuno.browser.engine.GeckoEngine
 import com.zuno.browser.media.MediaHub
 import kotlinx.coroutines.CoroutineScope
@@ -430,7 +431,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
 
     /** Address-bar submit: navigates [tab] (or a new tab) to the resolved input. */
     fun submit(input: String, tab: Tab? = selectedTab, newTab: Boolean = false, private: Boolean = privateMode) {
-        val url = resolveInput(input) { settings.searchEngine.url(it) }
+        val url = resolveInput(input) { settings.activeEngine().url(it) }
         if (url.isBlank()) return
         // A search from the homepage always starts a fresh history, so back returns to the homepage:
         //  - homepage behind an ordinary tab: that tab is replaced in place (count unchanged);
@@ -1167,13 +1168,30 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         if (host.isBlank() || host in favicons || host in failedFaviconHosts) return
         failedFaviconHosts += host
         scope.launch(Dispatchers.IO) {
-            val bmp = fetchFavicon(host)
+            val bmp = loadFaviconFromDisk(host) ?: fetchFavicon(host)?.also { saveFaviconToDisk(host, it) }
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     favicons[host] = bmp
                     failedFaviconHosts -= host
                 }
             }
+        }
+    }
+
+    /** Favicons survive restarts via the cache dir (downscaled PNGs keyed by host). */
+    private fun faviconFile(host: String): File =
+        File(File(context.cacheDir, "favicons"), host.replace(Regex("[^A-Za-z0-9.\\-]"), "_") + ".png")
+
+    private fun loadFaviconFromDisk(host: String): Bitmap? = runCatching {
+        val f = faviconFile(host)
+        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+    }.getOrNull()
+
+    private fun saveFaviconToDisk(host: String, bmp: Bitmap) {
+        runCatching {
+            val f = faviconFile(host)
+            f.parentFile?.mkdirs()
+            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 

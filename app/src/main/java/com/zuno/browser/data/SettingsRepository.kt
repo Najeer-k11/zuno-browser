@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -25,6 +26,28 @@ enum class SearchEngine(val label: String, val template: String, val suggestTemp
     BING("Bing", "https://www.bing.com/search?q=%s", "https://api.bing.com/qsonhs.aspx?type=CB&q=%s");
 
     fun url(query: String): String = template.replace("%s", android.net.Uri.encode(query))
+}
+
+/** A resolved search engine (preset or custom) as label + URL template. */
+data class ResolvedEngine(val label: String, val template: String) {
+    fun url(query: String): String = template.replace("%s", android.net.Uri.encode(query))
+}
+
+/** Splits a stored "label|template" custom-engine entry; null when malformed. */
+fun decodeCustomEngine(entry: String): ResolvedEngine? {
+    val i = entry.indexOf('|')
+    if (i <= 0 || i == entry.lastIndex) return null
+    val template = entry.substring(i + 1)
+    if (!template.contains("%s")) return null
+    return ResolvedEngine(entry.substring(0, i), template)
+}
+
+/** The engine actually used for searches: the selected custom engine, else the preset. */
+fun BrowserSettings.activeEngine(): ResolvedEngine {
+    if (customEngine.isNotBlank() && customEngine in customEngines) {
+        decodeCustomEngine(customEngine)?.let { return it }
+    }
+    return ResolvedEngine(searchEngine.label, searchEngine.template)
 }
 
 data class BrowserSettings(
@@ -53,6 +76,12 @@ data class BrowserSettings(
     val secureDns: Boolean = true,
     /** Block images on web pages (faster loads, plainer pages). */
     val blockImages: Boolean = false,
+    /** Web-text zoom percent (100 = unchanged). */
+    val textScale: Int = 100,
+    /** User-defined search engines, encoded "label|template" (template contains %s). */
+    val customEngines: Set<String> = emptySet(),
+    /** The currently selected custom engine entry, or "" when a preset engine is active. */
+    val customEngine: String = "",
     /** Hosts (no www.) where blocking is off. */
     val allowlist: Set<String> = emptySet(),
     /** Remembered per-site permission decisions, encoded "host|kind|allow|deny" (see PermKind). */
@@ -83,6 +112,9 @@ class SettingsRepository(private val context: Context) {
         val lock = booleanPreferencesKey("app_lock")
         val dns = booleanPreferencesKey("secure_dns")
         val blockImg = booleanPreferencesKey("block_images")
+        val textScale = intPreferencesKey("text_scale")
+        val customEngines = stringSetPreferencesKey("custom_engines")
+        val customEngine = stringPreferencesKey("custom_engine")
         val allow = stringSetPreferencesKey("allowlist")
         val sitePerms = stringSetPreferencesKey("site_permissions")
         val blocked = longPreferencesKey("blocked_total")
@@ -113,6 +145,9 @@ class SettingsRepository(private val context: Context) {
         appLock = this[K.lock] ?: false,
         secureDns = this[K.dns] ?: true,
         blockImages = this[K.blockImg] ?: false,
+        textScale = this[K.textScale] ?: 100,
+        customEngines = this[K.customEngines] ?: emptySet(),
+        customEngine = this[K.customEngine] ?: "",
         allowlist = this[K.allow] ?: emptySet(),
         sitePermissions = this[K.sitePerms] ?: emptySet(),
         blockedTotal = this[K.blocked] ?: 0L,
@@ -141,6 +176,9 @@ class SettingsRepository(private val context: Context) {
             p[K.lock] = s.appLock
             p[K.dns] = s.secureDns
             p[K.blockImg] = s.blockImages
+            p[K.textScale] = s.textScale
+            p[K.customEngines] = s.customEngines
+            p[K.customEngine] = s.customEngine
             p[K.allow] = s.allowlist
             p[K.sitePerms] = s.sitePermissions
             p[K.blocked] = s.blockedTotal

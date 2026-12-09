@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NorthWest
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zuno.browser.browser.BrowserStore
+import com.zuno.browser.data.activeEngine
 import com.zuno.browser.browser.Tab
 import com.zuno.browser.browser.hostOf
 import com.zuno.browser.browser.resolveInput
@@ -105,11 +107,13 @@ fun SearchOverlay(
     }
     val q = field.text.trim()
     val engine = store.settings.searchEngine
+    val activeEngine = store.settings.activeEngine()
 
     var suggestions by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(q, engine, store.settings.searchSuggestions, store.privateMode) {
+    var showQr by remember { mutableStateOf(false) }
+    LaunchedEffect(q, engine, store.settings.searchSuggestions, store.privateMode, store.settings.customEngine) {
         suggestions = emptyList()
-        if (store.settings.searchSuggestions && !store.privateMode && q.length >= 2) {
+        if (store.settings.searchSuggestions && store.settings.customEngine.isBlank() && !store.privateMode && q.length >= 2) {
             kotlinx.coroutines.delay(250)
             suggestions = fetchSuggestions(engine, q)
         }
@@ -155,7 +159,7 @@ fun SearchOverlay(
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f)) {
                 if (field.text.isEmpty()) {
-                    Text("Search ${engine.label} or type a URL", style = MaterialTheme.typography.titleLarge, color = cs.onSurfaceVariant.copy(alpha = .6f), maxLines = 1)
+                    Text("Search ${activeEngine.label} or type a URL", style = MaterialTheme.typography.titleLarge, color = cs.onSurfaceVariant.copy(alpha = .6f), maxLines = 1)
                 }
                 BasicTextField(
                     value = field,
@@ -168,6 +172,11 @@ fun SearchOverlay(
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
             }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).elasticClickable { showQr = true }
+                    .semantics { contentDescription = "Scan QR code" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.QrCodeScanner, null, tint = cs.primary, modifier = Modifier.size(22.dp)) }
             Box(
                 Modifier.size(40.dp).clip(CircleShape).elasticClickable {
                     if (androidx.core.content.ContextCompat.checkSelfPermission(voiceContext, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -207,10 +216,10 @@ fun SearchOverlay(
                     item(key = "direct") { SuggestionRow(Icons.Outlined.Language, direct, "Go to address", strong = true, onFill = null) { go(direct) } }
                 }
                 item(key = "search") {
-                    SuggestionRow(Icons.Outlined.Search, q, "Search with ${engine.label}", strong = direct == null, onFill = null) { go(engine.url(q)) }
+                    SuggestionRow(Icons.Outlined.Search, q, "Search with ${activeEngine.label}", strong = direct == null, onFill = null) { go(activeEngine.url(q)) }
                 }
                 items(suggestions, key = { "sg$it" }) { s ->
-                    SuggestionRow(Icons.Outlined.Search, s, "Search with ${engine.label}", strong = false, onFill = null) { go(s) }
+                    SuggestionRow(Icons.Outlined.Search, s, "Search with ${activeEngine.label}", strong = false, onFill = null) { go(s) }
                 }
             }
             if (matchingBookmarks.isNotEmpty()) {
@@ -253,6 +262,10 @@ fun SearchOverlay(
                 }
             }
         }
+    }
+
+    if (showQr) {
+        QrScanSheet(onDismiss = { showQr = false }, onResult = { text -> showQr = false; go(text) })
     }
 }
 

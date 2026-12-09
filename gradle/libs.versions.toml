@@ -18,6 +18,7 @@ datastore = "1.2.1"
 graphicsShapes = "1.0.1"
 
 geckoview = "160.0.20261116130455"
+zxing = "3.5.3"
 
 junit = "4.13.2"
 androidxTestCore = "1.7.0"
@@ -46,6 +47,7 @@ androidx-graphics-shapes = { group = "androidx.graphics", name = "graphics-shape
 
 androidx-media = { group = "androidx.media", name = "media", version = "1.8.0" }
 geckoview = { group = "org.mozilla.geckoview", name = "geckoview", version.ref = "geckoview" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlin-test = { group = "org.jetbrains.kotlin", name = "kotlin-test", version.ref = "kotlin" }

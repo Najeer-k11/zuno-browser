@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
@@ -198,6 +199,7 @@ fun MenuSheet(
     onDismiss: () -> Unit,
     onLibrary: (LibraryTab) -> Unit = {},
     onScreenshot: (fullPage: Boolean) -> Unit = {},
+    onScanQr: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val active = store.downloads.activeCount
@@ -246,6 +248,8 @@ fun MenuSheet(
                         if (tab.translated) store.restoreSelectedTranslation() else store.translateSelectedTab()
                         onDismiss()
                     }
+                    SettingsDivider()
+                    SheetRow(Icons.Outlined.QrCodeScanner, "Scan QR code") { onScanQr() }
                     SettingsDivider()
                     SheetSwitchRow(
                         Icons.Outlined.MenuBook,

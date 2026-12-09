@@ -51,9 +51,11 @@ import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -85,7 +87,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zuno.browser.BuildConfig
 import com.zuno.browser.browser.BrowserStore
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.ui.graphics.SolidColor
 import com.zuno.browser.browser.PermKind
+import com.zuno.browser.data.activeEngine
+import com.zuno.browser.data.decodeCustomEngine
 import com.zuno.browser.browser.monogram
 import com.zuno.browser.data.BrowserSettings
 import com.zuno.browser.data.SearchEngine
@@ -134,6 +143,16 @@ fun SettingsScreen(
     var allowDialog by remember { mutableStateOf(false) }
     var sitePermDialog by remember { mutableStateOf(false) }
     var clearDialog by remember { mutableStateOf(false) }
+    var textScalePicker by remember { mutableStateOf(false) }
+    var customEngineDialog by remember { mutableStateOf(false) }
+    var customLabel by remember { mutableStateOf("") }
+    var customUrl by remember { mutableStateOf("") }
+    var extensionsDialog by remember { mutableStateOf(false) }
+    var browsingExt by remember { mutableStateOf(false) }
+    var extQuery by remember { mutableStateOf("") }
+    var amoResults by remember { mutableStateOf<List<AmoResult>>(emptyList()) }
+    var amoSearching by remember { mutableStateOf(false) }
+    var installingSlug by remember { mutableStateOf<String?>(null) }
     var clearCookies by remember { mutableStateOf(true) }
     var clearCache by remember { mutableStateOf(true) }
     var clearSiteSettings by remember { mutableStateOf(false) }
@@ -216,7 +235,13 @@ fun SettingsScreen(
                         else roleLauncher.launch(defaultBrowserIntent(context))
                     }
                 },
-                { NavRow(Icons.Outlined.Search, "Search engine", settings.searchEngine.label) { enginePicker = true } },
+                { NavRow(Icons.Outlined.Search, "Search engine", settings.activeEngine().label) { enginePicker = true } },
+                {
+                    NavRow(
+                        Icons.Outlined.Edit, "Custom engines",
+                        if (settings.customEngine.isNotBlank()) "Custom: ${settings.activeEngine().label}" else "${settings.customEngines.size} added",
+                    ) { customEngineDialog = true }
+                },
                 { ToggleRow(Icons.Outlined.UnfoldLess, "Compact mode", "Bar slides away while you scroll", settings.compactMode) { v -> onUpdate { it.copy(compactMode = v) } } },
                 { ToggleRow(Icons.Outlined.Headphones, "Background play", "Keep music and videos playing when you leave Zuno", settings.backgroundPlay) { v -> onUpdate { it.copy(backgroundPlay = v) } } },
                 { ToggleRow(Icons.Outlined.Code, "JavaScript", if (settings.javaScript) "Needed for videos and most sites" else "Off: videos, menus and many sites won't work", settings.javaScript) { v -> onUpdate { it.copy(javaScript = v) } } },
@@ -234,6 +259,7 @@ fun SettingsScreen(
                 },
                 { ToggleRow(Icons.Outlined.Security, "Secure DNS", "Encrypted DNS lookups", settings.secureDns) { v -> onUpdate { it.copy(secureDns = v) } } },
                 { ToggleRow(Icons.Outlined.Image, "Block images", "Pages load faster; some sites may look broken", settings.blockImages) { v -> onUpdate { it.copy(blockImages = v) } } },
+                { NavRow(Icons.Outlined.TextFields, "Text size", "${settings.textScale}%") { textScalePicker = true } },
             )
 
             // Shield extras.
@@ -264,9 +290,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                extensions.filter { it.id != GeckoEngine.UBO_ID }.forEach { ext ->
-                    add { NavRow(Icons.Outlined.Extension, ext.metaData.name ?: ext.id, "Tap to remove", badge = "On") { GeckoEngine.uninstall(ext) { refresh++ } } }
-                }
+                add { NavRow(Icons.Outlined.Extension, "Extensions", if (extensions.isEmpty()) "None installed" else "${extensions.size} installed") { extensionsDialog = true } }
             }
             Segments(*rows.toTypedArray())
 
@@ -306,9 +330,238 @@ fun SettingsScreen(
             subtitle = { android.net.Uri.parse(it.template).host?.removePrefix("www.") },
             leading = { e, sel -> EngineBadge(e.label, sel) },
             onDismiss = { enginePicker = false },
-            onSelect = { e -> onUpdate { it.copy(searchEngine = e) }; enginePicker = false },
+            onSelect = { e -> onUpdate { it.copy(searchEngine = e, customEngine = "") }; enginePicker = false },
         )
     }
+    if (textScalePicker) {
+        ChoiceSheet(
+            title = "Text size",
+            value = settings.textScale,
+            options = listOf(90, 100, 110, 125, 150, 175, 200),
+            label = { "$it%" },
+            subtitle = { if (it == 100) "Default" else null },
+            onDismiss = { textScalePicker = false },
+            onSelect = { v -> onUpdate { it.copy(textScale = v) }; textScalePicker = false },
+        )
+    }
+
+    if (customEngineDialog) {
+        ExpressiveDialog(
+            onDismiss = { customEngineDialog = false },
+            icon = Icons.Outlined.Search,
+            title = "Custom engines",
+            text = "Add any search engine by its query URL — use %s where the search text goes. Tap an engine to use it.",
+            confirmLabel = "Done",
+            onConfirm = { customEngineDialog = false },
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsTextField("Name", customLabel) { customLabel = it }
+                SettingsTextField("Search URL", customUrl) { customUrl = it }
+                com.zuno.browser.ui.SheetHeaderButton(
+                    "Add engine",
+                    primary = true,
+                    enabled = customLabel.isNotBlank() && customUrl.contains("%s"),
+                    onClick = {
+                        val entry = "${customLabel.trim().replace("|", " ")}|${customUrl.trim()}"
+                        onUpdate { it.copy(customEngines = it.customEngines + entry, customEngine = entry) }
+                        customLabel = ""
+                        customUrl = ""
+                        store.message("Custom engine added and selected")
+                    },
+                )
+                if (settings.customEngines.isEmpty()) {
+                    Text(
+                        "No custom engines yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                    )
+                } else {
+                    settings.customEngines.sorted().forEach { entry ->
+                        val decoded = decodeCustomEngine(entry)
+                        val selected = settings.customEngine == entry
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                                .background(cs.surfaceContainerHighest)
+                                .elasticClickable {
+                                    onUpdate { it.copy(customEngine = entry) }
+                                    store.message("${decoded?.label ?: entry} is now your search engine")
+                                    customEngineDialog = false
+                                }
+                                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            EngineBadge(decoded?.label ?: entry, selected)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(decoded?.label ?: entry, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    decoded?.let { android.net.Uri.parse(it.template).host?.removePrefix("www.") }.orEmpty(),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (selected) Icon(Icons.Rounded.Check, "Selected", tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape).elasticClickable {
+                                    onUpdate {
+                                        it.copy(
+                                            customEngines = it.customEngines - entry,
+                                            customEngine = if (it.customEngine == entry) "" else it.customEngine,
+                                        )
+                                    }
+                                }.semantics { contentDescription = "Remove ${decoded?.label ?: entry}" },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(extQuery, browsingExt) {
+        if (browsingExt && extQuery.trim().length >= 2) {
+            kotlinx.coroutines.delay(350)
+            amoSearching = true
+            amoResults = searchAmo(extQuery.trim())
+            amoSearching = false
+        } else if (extQuery.isBlank()) {
+            amoResults = emptyList()
+        }
+    }
+
+    if (extensionsDialog) {
+        ExpressiveDialog(
+            onDismiss = { extensionsDialog = false; browsingExt = false },
+            icon = Icons.Outlined.Extension,
+            title = "Extensions",
+            text = if (browsingExt) "Search Mozilla's add-on store. Installing accepts each extension's permissions."
+                   else "Installed extensions. Zuno Shield and Reader are built in.",
+            confirmLabel = "Done",
+            onConfirm = { extensionsDialog = false; browsingExt = false },
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!browsingExt) {
+                    if (extensions.isEmpty()) {
+                        Text(
+                            "No extensions installed yet. uBlock Origin lives in the row above; browse the store to add more.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    extensions.forEach { ext ->
+                        val meta = ext.metaData
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainerHighest)
+                                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RowBadge(Icons.Outlined.Extension)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(meta.name ?: ext.id, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    meta.description?.takeIf { it.isNotBlank() } ?: if (meta.enabled) "Enabled" else "Disabled",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            val optionsUrl = meta.optionsPageUrl
+                            if (!optionsUrl.isNullOrBlank()) {
+                                Box(
+                                    Modifier.size(44.dp).clip(CircleShape).elasticClickable {
+                                        extensionsDialog = false
+                                        store.newTab(optionsUrl)
+                                        onBack()
+                                    }.semantics { contentDescription = "Open ${meta.name ?: ext.id} options" },
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                            }
+                            Switch(
+                                checked = meta.enabled,
+                                onCheckedChange = { v -> GeckoEngine.setExtensionEnabled(ext, v) { refresh++ } },
+                            )
+                            Box(
+                                Modifier.size(44.dp).clip(CircleShape).elasticClickable {
+                                    GeckoEngine.uninstall(ext) { refresh++ }
+                                    store.message("${meta.name ?: ext.id} removed")
+                                }.semantics { contentDescription = "Remove ${meta.name ?: ext.id}" },
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Rounded.Delete, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                        }
+                    }
+                    com.zuno.browser.ui.SheetHeaderButton("Browse add-ons", primary = true, icon = Icons.Rounded.Add, onClick = { browsingExt = true })
+                } else {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.primary.copy(alpha = .07f))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        BasicTextField(
+                            value = extQuery,
+                            onValueChange = { extQuery = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                            cursorBrush = SolidColor(cs.primary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (amoSearching) {
+                        Text("Searching…", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    } else if (extQuery.trim().length >= 2 && amoResults.isEmpty()) {
+                        Text("No add-ons matched.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    }
+                    amoResults.forEach { r ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(cs.surfaceContainerHighest)
+                                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(
+                                        if (r.users > 0) "${formatCount(r.users.toLong())} users" else null,
+                                        r.summary?.takeIf { it.isNotBlank() },
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (r.fileUrl != null) {
+                                com.zuno.browser.ui.SheetHeaderButton(
+                                    if (installingSlug == r.slug) "Installing…" else "Install",
+                                    primary = true,
+                                    enabled = installingSlug == null,
+                                    onClick = {
+                                        installingSlug = r.slug
+                                        GeckoEngine.installExtension(r.fileUrl, r.name) { res ->
+                                            installingSlug = null
+                                            store.message(res.fold({ "$it installed" }, { "Couldn't install: ${it.message}" }))
+                                            refresh++
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    com.zuno.browser.ui.SheetHeaderButton("Back to installed", primary = false, onClick = { browsingExt = false; extQuery = "" })
+                }
+            }
+        }
+    }
+
     if (clearDialog) {
         ExpressiveDialog(
             onDismiss = { clearDialog = false },
@@ -598,6 +851,64 @@ private fun isDefaultBrowser(context: android.content.Context): Boolean {
     return rm.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER) &&
         rm.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)
 }
+
+/** Labelled borderless field (address-bar style) used by the custom-engine dialog. */
+@Composable
+private fun SettingsTextField(label: String, value: String, onChange: (String) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column {
+        Text(label.uppercase(), style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.primary.copy(alpha = .07f))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private data class AmoResult(
+    val name: String,
+    val slug: String,
+    val summary: String?,
+    val users: Int,
+    val fileUrl: String?,
+)
+
+/** Searches Mozilla's add-on store (AMO API v5) for extensions matching [query]. */
+private suspend fun searchAmo(query: String): List<AmoResult> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val url = "https://addons.mozilla.org/api/v5/search/?q=${android.net.Uri.encode(query)}&type=extension&sort=users"
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Android 14; Mobile) Zuno")
+            }
+            if (conn.responseCode != 200) return@runCatching emptyList()
+            val root = org.json.JSONObject(conn.inputStream.bufferedReader().readText())
+            val results = root.optJSONArray("results") ?: return@runCatching emptyList()
+            (0 until results.length()).mapNotNull { i ->
+                val r = results.optJSONObject(i) ?: return@mapNotNull null
+                val fileUrl = r.optJSONObject("current_version")?.optJSONObject("file")?.optString("url")
+                AmoResult(
+                    name = r.optJSONObject("name")?.optString("en")?.takeIf { it.isNotBlank() }
+                        ?: r.optString("slug"),
+                    slug = r.optString("slug"),
+                    summary = r.optJSONObject("summary")?.optString("en")?.takeIf { it.isNotBlank() },
+                    users = r.optInt("average_daily_users"),
+                    fileUrl = fileUrl?.takeIf { it.startsWith("http") },
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
 
 private fun defaultBrowserIntent(context: android.content.Context): android.content.Intent {
     if (android.os.Build.VERSION.SDK_INT >= 29) {
