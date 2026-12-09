@@ -82,6 +82,8 @@ data class BrowserSettings(
     val customEngines: Set<String> = emptySet(),
     /** The currently selected custom engine entry, or "" when a preset engine is active. */
     val customEngine: String = "",
+    /** AES-GCM encrypted password vault (Base64 IV||ciphertext), "" until first saved login. */
+    val vaultCipher: String = "",
     /** Hosts (no www.) where blocking is off. */
     val allowlist: Set<String> = emptySet(),
     /** Remembered per-site permission decisions, encoded "host|kind|allow|deny" (see PermKind). */
@@ -115,6 +117,7 @@ class SettingsRepository(private val context: Context) {
         val textScale = intPreferencesKey("text_scale")
         val customEngines = stringSetPreferencesKey("custom_engines")
         val customEngine = stringPreferencesKey("custom_engine")
+        val vault = stringPreferencesKey("vault_cipher")
         val allow = stringSetPreferencesKey("allowlist")
         val sitePerms = stringSetPreferencesKey("site_permissions")
         val blocked = longPreferencesKey("blocked_total")
@@ -148,6 +151,7 @@ class SettingsRepository(private val context: Context) {
         textScale = this[K.textScale] ?: 100,
         customEngines = this[K.customEngines] ?: emptySet(),
         customEngine = this[K.customEngine] ?: "",
+        vaultCipher = this[K.vault] ?: "",
         allowlist = this[K.allow] ?: emptySet(),
         sitePermissions = this[K.sitePerms] ?: emptySet(),
         blockedTotal = this[K.blocked] ?: 0L,
@@ -179,6 +183,7 @@ class SettingsRepository(private val context: Context) {
             p[K.textScale] = s.textScale
             p[K.customEngines] = s.customEngines
             p[K.customEngine] = s.customEngine
+            p[K.vault] = s.vaultCipher
             p[K.allow] = s.allowlist
             p[K.sitePerms] = s.sitePermissions
             p[K.blocked] = s.blockedTotal

@@ -79,6 +79,8 @@ class Tab(
     var readerActive by mutableStateOf(false)
     /** Live port to the tab's reader content script, or null while disconnected. */
     var readerPort: org.mozilla.geckoview.WebExtension.Port? = null
+    /** Live port to the tab's login content script (autofill commands), or null. */
+    var loginPort: org.mozilla.geckoview.WebExtension.Port? = null
     /** Showing the homepage "behind" its first page (after pressing back), like Chrome's new-tab page. */
     var showHome by mutableStateOf(false)
 

@@ -100,6 +100,11 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     /** Fetched site icons by host, decoded once and shared by every badge in the UI. */
     val favicons = mutableStateMapOf<String, Bitmap>()
     private val failedFaviconHosts = mutableSetOf<String>()
+    /** Decrypted vault entries; plaintext only lives here while [vaultUnlocked]. */
+    val passwordEntries = mutableStateListOf<PasswordEntry>()
+    var vaultUnlocked by mutableStateOf(false)
+    /** A captured login waiting for the user's save decision. */
+    var pendingLogin by mutableStateOf<PendingLogin?>(null)
 
     /** Vertical scroll deltas of the selected tab (positive = content moved up / reading down). */
     var onScroll: ((Int) -> Unit)? = null
@@ -161,6 +166,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         selectedTab?.takeIf { !it.isBlank }?.let { ensureSession(it) }
         GeckoEngine.onShieldReady = { tabs.forEach { t -> t.session?.let { attachShield(t, it) } } }
         GeckoEngine.onReaderReady = { tabs.forEach { t -> t.session?.let { attachReader(t, it) } } }
+        GeckoEngine.onLoginReady = { tabs.forEach { t -> t.session?.let { attachLogins(t, it) } } }
         // Warm the favicon cache for restored tabs and saved bookmarks.
         tabs.filter { !it.private && !it.isBlank }.take(50).forEach { maybeFetchFavicon(it.url) }
         bookmarks.take(100).forEach { maybeFetchFavicon(it.url) }
@@ -721,6 +727,160 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
             .onFailure { message("Reader isn't ready for this page yet") }
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Password vault: entries are decrypted in memory only while unlocked, and re-encrypted
+    // on every change. Capture/fill flow through the Logins extension's per-tab port.
+    // -----------------------------------------------------------------------------------------
+
+    private fun attachLogins(tab: Tab, session: GeckoSession) {
+        GeckoEngine.attachLogins(session, object : WebExtension.MessageDelegate {
+            override fun onConnect(port: WebExtension.Port) {
+                tab.loginPort = port
+                port.setDelegate(object : WebExtension.PortDelegate {
+                    override fun onPortMessage(message: Any, p: WebExtension.Port) = Unit
+                    override fun onDisconnect(p: WebExtension.Port) {
+                        if (tab.loginPort === p) tab.loginPort = null
+                    }
+                })
+            }
+
+            override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
+                val o = message as? JSONObject ?: return null
+                when (o.optString("type")) {
+                    "login" -> handleCapturedLogin(tab, o)
+                    "login-fields" -> handleLoginFields(tab, o)
+                }
+                return null
+            }
+        })
+    }
+
+    private fun handleCapturedLogin(tab: Tab, o: JSONObject) {
+        if (tab.private) return
+        val url = o.optString("url").ifBlank { tab.url }
+        val host = hostOf(url)
+        val username = o.optString("username")
+        val password = o.optString("password")
+        if (host.isBlank() || password.isBlank()) return
+        if (vaultUnlocked) {
+            val existing = passwordEntries.firstOrNull { it.host == host && it.username == username }
+            if (existing != null && existing.password == password) {
+                existing.lastUsed = System.currentTimeMillis()
+                persistVault()
+                return
+            }
+        }
+        pendingLogin = PendingLogin(host, url, username, password)
+    }
+
+    private fun handleLoginFields(tab: Tab, o: JSONObject) {
+        if (tab.private || !vaultUnlocked) return
+        val url = o.optString("url").ifBlank { tab.url }
+        val host = hostOf(url)
+        val entry = passwordEntries.firstOrNull { it.host == host } ?: return
+        entry.lastUsed = System.currentTimeMillis()
+        persistVault()
+        runCatching {
+            tab.loginPort?.postMessage(
+                JSONObject().put("type", "fill").put("username", entry.username).put("password", entry.password),
+            )
+        }
+    }
+
+    /** Decrypts the vault into memory. Returns false when the stored data can't be read. */
+    fun unlockVault(): Boolean {
+        val cipherText = settings.vaultCipher
+        passwordEntries.clear()
+        if (cipherText.isNotBlank()) {
+            val ok = runCatching {
+                val arr = JSONArray(VaultCrypto.decrypt(cipherText))
+                for (i in 0 until arr.length()) passwordEntries += PasswordEntry.fromJson(arr.getJSONObject(i))
+            }.isSuccess
+            if (!ok) {
+                passwordEntries.clear()
+                return false
+            }
+        }
+        vaultUnlocked = true
+        tabs.forEach { t ->
+            if (!t.private) runCatching { t.loginPort?.postMessage(JSONObject().put("type", "check")) }
+        }
+        return true
+    }
+
+    fun lockVault() {
+        passwordEntries.clear()
+        vaultUnlocked = false
+    }
+
+    private fun persistVault() {
+        val cipherText = runCatching {
+            VaultCrypto.encrypt(JSONArray(passwordEntries.map { it.toJson() }).toString())
+        }.getOrElse { return }
+        scope.launch { repo.update { it.copy(vaultCipher = cipherText) } }
+    }
+
+    /** Saves the pending captured login (unlocking the vault in memory as a side effect). */
+    fun savePendingLogin() {
+        val pending = pendingLogin ?: return
+        pendingLogin = null
+        if (!vaultUnlocked && !unlockVault()) {
+            message("Couldn't open the vault")
+            return
+        }
+        val existing = passwordEntries.firstOrNull { it.host == pending.host && it.username == pending.username }
+        if (existing != null) {
+            existing.password = pending.password
+            existing.url = pending.url
+            existing.lastUsed = System.currentTimeMillis()
+        } else {
+            passwordEntries.add(0, PasswordEntry(host = pending.host, url = pending.url, username = pending.username, password = pending.password, lastUsed = System.currentTimeMillis()))
+        }
+        persistVault()
+    }
+
+    fun dismissPendingLogin() {
+        pendingLogin = null
+    }
+
+    fun addPasswordEntry(hostInput: String, username: String, password: String) {
+        if (!vaultUnlocked) return
+        val host = normalizeVaultHost(hostInput)
+        if (host.isBlank()) return
+        passwordEntries.add(0, PasswordEntry(host = host, username = username, password = password))
+        persistVault()
+    }
+
+    fun updatePasswordEntry(id: String, hostInput: String, username: String, password: String) {
+        if (!vaultUnlocked) return
+        val host = normalizeVaultHost(hostInput)
+        if (host.isBlank()) return
+        passwordEntries.firstOrNull { it.id == id }?.let {
+            it.host = host
+            it.username = username
+            it.password = password
+        }
+        persistVault()
+    }
+
+    fun deletePasswordEntry(id: String) {
+        if (!vaultUnlocked) return
+        passwordEntries.removeAll { it.id == id }
+        persistVault()
+    }
+
+    fun clearVault() {
+        if (!vaultUnlocked) return
+        passwordEntries.clear()
+        persistVault()
+    }
+
+    private fun normalizeVaultHost(input: String): String {
+        val t = input.trim().lowercase()
+        if (t.isBlank()) return ""
+        return hostOf(if (t.contains("://")) t else "https://$t")
+    }
+
     private fun countBlocked(delta: Long) {
         pendingBlocked += delta
         if (blockedJob?.isActive == true) return
@@ -735,6 +895,8 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
     private fun wire(tab: Tab, session: GeckoSession) {
         attachShield(tab, session)
+        attachReader(tab, session)
+        attachLogins(tab, session)
 
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(session: GeckoSession, url: String) {
@@ -747,6 +909,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 tab.readerAvailable = false
                 tab.readerActive = false
                 tab.readerPort = null
+                tab.loginPort = null
             }
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false
@@ -786,6 +949,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 tab.url = url
                 session.settings.useTrackingProtection = !isAllowlisted(url)
                 if (!tab.private) maybeFetchFavicon(url)
+                if (url.startsWith("http")) runCatching { tab.loginPort?.postMessage(JSONObject().put("type", "check")) }
                 scheduleSave()
             }
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { tab.canGoBack = canGoBack }

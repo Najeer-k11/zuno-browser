@@ -141,6 +141,7 @@ fun BrowserScreen(
     var libraryOpen by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
     var showQrScan by remember { mutableStateOf(false) }
+    var showPasswords by remember { mutableStateOf(false) }
     var libraryInitial by remember { mutableStateOf(LibraryTab.BOOKMARKS) }
     fun openLibrary(t: LibraryTab) { libraryInitial = t; libraryOpen = true }
     var tabActions by remember { mutableStateOf<Tab?>(null) }
@@ -362,6 +363,7 @@ fun BrowserScreen(
             locked -> Unit
             showSiteInfo -> showSiteInfo = false
             libraryOpen -> libraryOpen = false
+            showPasswords -> showPasswords = false
             showSettings -> showSettings = false
             searchOpen -> searchOpen = false
             finding -> { finding = false; tab?.let { store.clearFind(it) } }
@@ -514,7 +516,7 @@ fun BrowserScreen(
             enter = slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it },
             exit = slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it },
         ) {
-            SettingsScreen(store, settings, onUpdate, onBack = { showSettings = false }, onOpenLibrary = { openLibrary(it) })
+            SettingsScreen(store, settings, onUpdate, onBack = { showSettings = false }, onOpenLibrary = { openLibrary(it) }, onOpenPasswords = { showPasswords = true })
         }
 
         // 9. Library slides in from the right, like Settings.
@@ -524,6 +526,15 @@ fun BrowserScreen(
             exit = slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it },
         ) {
             LibraryScreen(store, initial = libraryInitial, onBack = { libraryOpen = false })
+        }
+
+        // 10. Passwords slide in from the right, like Settings and Library.
+        AnimatedVisibility(
+            showPasswords,
+            enter = slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it },
+            exit = slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it },
+        ) {
+            PasswordsScreen(store, onBack = { showPasswords = false })
         }
     }
 
@@ -575,6 +586,17 @@ fun BrowserScreen(
             store.permissionPrompt = null
             p.respond(allowed, remember)
         }
+    }
+    store.pendingLogin?.let { p ->
+        com.zuno.browser.ui.ExpressiveDialog(
+            onDismiss = { store.dismissPendingLogin() },
+            icon = Icons.Outlined.Lock,
+            title = "Save login?",
+            text = "Save ${p.username.ifBlank { "this login" }} for ${p.host} in your encrypted vault? Zuno will fill it next time you visit.",
+            confirmLabel = "Save",
+            dismissLabel = "Never",
+            onConfirm = { store.savePendingLogin() },
+        )
     }
     if (showQrScan) {
         QrScanSheet(

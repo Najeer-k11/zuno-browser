@@ -34,6 +34,9 @@ object GeckoEngine {
     private const val READER_ID = "reader@zuno.browser"
     private const val READER_URI = "resource://android/assets/zunoreader/"
     const val READER_NATIVE_APP = "zunoreader"
+    private const val LOGIN_ID = "login@zuno.browser"
+    private const val LOGIN_URI = "resource://android/assets/zunologins/"
+    const val LOGIN_NATIVE_APP = "zunologins"
     const val UBO_ID = "uBlock0@raymondhill.net"
 
     lateinit var runtime: GeckoRuntime
@@ -43,6 +46,8 @@ object GeckoEngine {
         private set
     var reader: WebExtension? = null
         private set
+    var logins: WebExtension? = null
+        private set
     private var shieldPort: WebExtension.Port? = null
     private var lastSettings: BrowserSettings? = null
 
@@ -51,6 +56,9 @@ object GeckoEngine {
 
     /** Called when the Reader extension (re)attaches, so the store can wire existing sessions. */
     var onReaderReady: ((WebExtension) -> Unit)? = null
+
+    /** Called when the Logins extension (re)attaches, so the store can wire existing sessions. */
+    var onLoginReady: ((WebExtension) -> Unit)? = null
 
     val isReady get() = ::runtime.isInitialized
 
@@ -81,6 +89,7 @@ object GeckoEngine {
         installExtensionPrompt()
         installShield()
         installReader()
+        installLogins()
     }
 
     /** 100% maps to 0 (feature disabled = unchanged); anything else is a straight text zoom. */
@@ -160,6 +169,17 @@ object GeckoEngine {
         )
     }
 
+    private fun installLogins() {
+        runtime.webExtensionController.ensureBuiltIn(LOGIN_URI, LOGIN_ID).accept(
+            { ext ->
+                if (ext == null) return@accept
+                logins = ext
+                onLoginReady?.invoke(ext)
+            },
+            { e -> Log.e(TAG, "Zuno Logins failed to install", e) },
+        )
+    }
+
     private fun installReader() {
         runtime.webExtensionController.ensureBuiltIn(READER_URI, READER_ID).accept(
             { ext ->
@@ -218,7 +238,7 @@ object GeckoEngine {
 
     fun listUserExtensions(onResult: (List<WebExtension>) -> Unit) {
         runtime.webExtensionController.list().accept(
-            { list -> onResult(list.orEmpty().filter { it.id != SHIELD_ID && it.id != READER_ID }) },
+            { list -> onResult(list.orEmpty().filter { it.id != SHIELD_ID && it.id != READER_ID && it.id != LOGIN_ID }) },
             { onResult(emptyList()) },
         )
     }
@@ -237,6 +257,12 @@ object GeckoEngine {
     fun attachReader(session: GeckoSession, delegate: WebExtension.MessageDelegate) {
         val ext = reader ?: return
         session.webExtensionController.setMessageDelegate(ext, delegate, READER_NATIVE_APP)
+    }
+
+    /** Wire a session to Logins so captured credentials and autofill requests flow per tab. */
+    fun attachLogins(session: GeckoSession, delegate: WebExtension.MessageDelegate) {
+        val ext = logins ?: return
+        session.webExtensionController.setMessageDelegate(ext, delegate, LOGIN_NATIVE_APP)
     }
 
     /** Cookies, storage and cache for one site (and its subdomains). */

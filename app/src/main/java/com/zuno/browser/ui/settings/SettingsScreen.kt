@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Https
 import androidx.compose.material.icons.outlined.LightMode
@@ -124,6 +125,7 @@ fun SettingsScreen(
     onUpdate: ((BrowserSettings) -> BrowserSettings) -> Unit,
     onBack: () -> Unit,
     onOpenLibrary: (LibraryTab) -> Unit = {},
+    onOpenPasswords: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -297,6 +299,12 @@ fun SettingsScreen(
             // Data.
             SectionTitle("Data")
             Segments(
+                {
+                    NavRow(
+                        Icons.Outlined.Password, "Passwords",
+                        if (store.vaultUnlocked) "${store.passwordEntries.size} saved" else "Locked",
+                    ) { onOpenPasswords() }
+                },
                 { NavRow(Icons.Outlined.BookmarkBorder, "Bookmarks", "${store.bookmarks.size} saved") { onOpenLibrary(LibraryTab.BOOKMARKS) } },
                 { NavRow(Icons.Outlined.History, "History", "${store.history.size} entries") { onOpenLibrary(LibraryTab.HISTORY) } },
                 { NavRow(Icons.Outlined.DeleteSweep, "Clear browsing data", "Cookies, cache and site storage", danger = true) { clearDialog = true } },
