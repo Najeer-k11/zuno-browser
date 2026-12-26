@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -26,17 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.NorthWest
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -131,7 +122,7 @@ fun SearchOverlay(
                 Modifier.size(48.dp).clip(CircleShape).background(cs.primaryContainer).elasticClickable(onClick = onDismiss)
                     .semantics { contentDescription = "Close" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = cs.onPrimaryContainer) }
+            ) { Icon(AppIcons.ArrowBack, null, tint = cs.onPrimaryContainer) }
             Spacer(Modifier.width(12.dp))
             Text(
                 if (editing == null || editing.showHome) (if (store.privateMode) "New private tab" else "New tab") else "Edit address",
@@ -155,7 +146,7 @@ fun SearchOverlay(
                 .background(cs.primary.copy(alpha = .055f)).padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Search, null, tint = cs.primary, modifier = Modifier.size(26.dp))
+            Icon(AppIcons.Search, null, tint = cs.primary, modifier = Modifier.size(26.dp))
             Spacer(Modifier.width(12.dp))
             Box(Modifier.weight(1f)) {
                 if (field.text.isEmpty()) {
@@ -176,7 +167,7 @@ fun SearchOverlay(
                 Modifier.size(40.dp).clip(CircleShape).elasticClickable { showQr = true }
                     .semantics { contentDescription = "Scan QR code" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.QrCodeScanner, null, tint = cs.primary, modifier = Modifier.size(22.dp)) }
+            ) { Icon(AppIcons.QrCodeScanner, null, tint = cs.primary, modifier = Modifier.size(22.dp)) }
             Box(
                 Modifier.size(40.dp).clip(CircleShape).elasticClickable {
                     if (androidx.core.content.ContextCompat.checkSelfPermission(voiceContext, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -186,12 +177,12 @@ fun SearchOverlay(
                     }
                 }.semantics { contentDescription = "Voice search" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Mic, null, tint = cs.primary, modifier = Modifier.size(22.dp)) }
+            ) { Icon(AppIcons.Mic, null, tint = cs.primary, modifier = Modifier.size(22.dp)) }
             if (field.text.isNotEmpty()) {
                 Box(
                     Modifier.size(36.dp).clip(CircleShape).elasticClickable { field = TextFieldValue("") }.semantics { contentDescription = "Clear" },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                ) { Icon(AppIcons.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
             }
         }
 
@@ -213,25 +204,25 @@ fun SearchOverlay(
         ) {
             if (q.isNotEmpty()) {
                 if (direct != null) {
-                    item(key = "direct") { SuggestionRow(Icons.Outlined.Language, direct, "Go to address", strong = true, onFill = null) { go(direct) } }
+                    item(key = "direct") { SuggestionRow(AppIcons.Language, direct, "Go to address", strong = true, onFill = null) { go(direct) } }
                 }
                 item(key = "search") {
-                    SuggestionRow(Icons.Outlined.Search, q, "Search with ${activeEngine.label}", strong = direct == null, onFill = null) { go(activeEngine.url(q)) }
+                    SuggestionRow(AppIcons.Search, q, "Search with ${activeEngine.label}", strong = direct == null, onFill = null) { go(activeEngine.url(q)) }
                 }
                 items(suggestions, key = { "sg$it" }) { s ->
-                    SuggestionRow(Icons.Outlined.Search, s, "Search with ${activeEngine.label}", strong = false, onFill = null) { go(s) }
+                    SuggestionRow(AppIcons.Search, s, "Search with ${activeEngine.label}", strong = false, onFill = null) { go(s) }
                 }
             }
             if (matchingBookmarks.isNotEmpty()) {
                 item(key = "marksHeader") { SectionLabel("Bookmarks") }
                 items(matchingBookmarks, key = { "b" + it.id }) { b ->
-                    SuggestionRow(Icons.Outlined.BookmarkBorder, b.title.ifBlank { b.url }, hostOf(b.url), strong = false, onFill = null) { go(b.url) }
+                    SuggestionRow(AppIcons.Bookmark, b.title.ifBlank { b.url }, hostOf(b.url), strong = false, onFill = null) { go(b.url) }
                 }
             }
             if (matchingTabs.isNotEmpty()) {
                 item(key = "tabsHeader") { SectionLabel("Switch to tab") }
                 items(matchingTabs, key = { "t" + it.id }) { t ->
-                    SuggestionRow(Icons.AutoMirrored.Rounded.OpenInNew, t.displayTitle, hostOf(t.url), strong = false, onFill = null) {
+                    SuggestionRow(AppIcons.OpenInNew, t.displayTitle, hostOf(t.url), strong = false, onFill = null) {
                         store.selectTab(t); onDismiss()
                     }
                 }
@@ -258,7 +249,7 @@ fun SearchOverlay(
             if (matchingHistory.isNotEmpty()) {
                 item(key = "histHeader") { SectionLabel(if (q.isEmpty()) "Recent" else "History") }
                 items(matchingHistory, key = { "h" + it.url }) { h ->
-                    SuggestionRow(Icons.Outlined.History, h.title.ifBlank { h.url }, hostOf(h.url), strong = false, onFill = { field = TextFieldValue(h.url, TextRange(h.url.length)) }) { go(h.url) }
+                    SuggestionRow(AppIcons.History, h.title.ifBlank { h.url }, hostOf(h.url), strong = false, onFill = { field = TextFieldValue(h.url, TextRange(h.url.length)) }) { go(h.url) }
                 }
             }
         }
@@ -303,7 +294,7 @@ private fun SuggestionRow(icon: ImageVector, title: String, subtitle: String, st
             Box(
                 Modifier.size(40.dp).clip(CircleShape).elasticClickable(onClick = onFill).semantics { contentDescription = "Edit" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.NorthWest, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+            ) { Icon(AppIcons.NorthWest, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
         }
     }
 }

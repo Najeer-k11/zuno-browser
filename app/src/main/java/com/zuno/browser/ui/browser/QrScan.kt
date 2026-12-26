@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
@@ -17,24 +19,17 @@ import android.view.TextureView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.zuno.browser.ui.BigActionButton
 import com.zuno.browser.ui.SheetShape
 import androidx.core.content.ContextCompat
 import com.google.zxing.BarcodeFormat
@@ -74,12 +70,25 @@ fun QrScanSheet(onDismiss: () -> Unit, onResult: (String) -> Unit) {
         )
     }
     var handled by remember { mutableStateOf(false) }
+    var denied by remember { mutableStateOf(false) }
+    val activity = androidx.activity.compose.LocalActivity.current
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCamera = granted
-        if (!granted) onDismiss()
+        denied = !granted
     }
     LaunchedEffect(Unit) {
         if (!hasCamera) permLauncher.launch(android.Manifest.permission.CAMERA)
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !hasCamera) {
+                hasCamera = ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val thread = remember { HandlerThread("zuno-qr").apply { start() } }
@@ -100,7 +109,7 @@ fun QrScanSheet(onDismiss: () -> Unit, onResult: (String) -> Unit) {
         SheetBody {
             Text(
                 "Scan a QR code",
-                style = MaterialTheme.typography.headlineMediumEmphasized,
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 color = cs.onSurface,
                 modifier = Modifier.padding(start = 8.dp),
             )
@@ -142,22 +151,36 @@ fun QrScanSheet(onDismiss: () -> Unit, onResult: (String) -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth().height(400.dp),
                     )
+                    // Viewfinder: where to put the code.
+                    Box(
+                        Modifier.align(Alignment.Center).size(232.dp)
+                            .border(3.dp, cs.primaryContainer, RoundedCornerShape(36.dp)),
+                    )
                 }
             } else {
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                // Once Android stops showing the dialog (denied twice / "don't ask again"),
+                // the only way back is the app's system settings page.
+                val blocked = denied && activity != null &&
+                    !activity.shouldShowRequestPermissionRationale(android.Manifest.permission.CAMERA)
+                EmptyState(
+                    AppIcons.QrCodeScanner,
+                    "Camera access needed",
+                    if (blocked) "Allow the camera for Zuno in Android Settings to scan codes."
+                    else "Zuno only uses the camera here, to read the code.",
                 ) {
-                    Box(
-                        Modifier.size(72.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(34.dp), tint = cs.onPrimaryContainer) }
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        "Camera permission is needed to scan",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = cs.onSurface,
+                    BigActionButton(
+                        if (blocked) "Open settings" else "Allow camera",
+                        {
+                            if (blocked) {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.fromParts("package", context.packageName, null),
+                                    ),
+                                )
+                            } else permLauncher.launch(android.Manifest.permission.CAMERA)
+                        },
+                        Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -195,7 +218,24 @@ private class QrCameraController(
         )
     }
 
+    /** TextureView stretches the buffer to fill the view; scale it back to a centre crop. */
+    private fun centerCrop(bufferW: Int, bufferH: Int) {
+        val w = textureView.width.toFloat()
+        val h = textureView.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val portrait = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val cw = (if (portrait) bufferH else bufferW).toFloat()
+        val ch = (if (portrait) bufferW else bufferH).toFloat()
+        val scale = maxOf(w / cw, h / ch)
+        textureView.setTransform(
+            android.graphics.Matrix().apply { setScale(cw * scale / w, ch * scale / h, w / 2f, h / 2f) },
+        )
+    }
+
     fun start() {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
         val manager = context.getSystemService(CameraManager::class.java) ?: return
         val cameraId = findBackCamera(manager) ?: return
         val imageReader = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 2)
@@ -253,6 +293,7 @@ private class QrCameraController(
                     device = camera
                     val texture = textureView.surfaceTexture ?: return
                     texture.setDefaultBufferSize(1280, 720)
+                    textureView.post { centerCrop(1280, 720) }
                     val previewSurface = Surface(texture)
                     val targets = listOf(previewSurface, imageReader.surface)
                     val captureSessionCallback = object : CameraCaptureSession.StateCallback() {

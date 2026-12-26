@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -24,39 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DesktopWindows
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.DriveFileMove
-import androidx.compose.material.icons.outlined.FileCopy
-import androidx.compose.material.icons.outlined.FindInPage
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.ImageSearch
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Print
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.filled.Splitscreen
-import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Bookmark
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -209,40 +178,40 @@ fun MenuSheet(
     var showBackHistory by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), shape = SheetShape) {
         SheetBody {
-            if (tab != null && !tab.isBlank) {
+            if (tab != null && !tab.isBlank && !tab.showHome) {
                 SiteHeader(store, tab)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionTile(Icons.AutoMirrored.Outlined.ArrowBack, "Back", Modifier.weight(1f), enabled = tab.canGoBack || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goBack() }
-                    ActionTile(Icons.AutoMirrored.Outlined.ArrowForward, "Forward", Modifier.weight(1f), enabled = tab.canGoForward || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goForward() }
-                    ActionTile(if (tab.loading) Icons.Rounded.Stop else Icons.Outlined.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.weight(1f)) { store.reload(); onDismiss() }
-                    ActionTile(Icons.Outlined.Share, "Share", Modifier.weight(1f)) { shareText(context, tab.url, tab.title); onDismiss() }
+                    ActionTile(AppIcons.ArrowBack, "Back", Modifier.weight(1f), enabled = tab.canGoBack || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goBack() }
+                    ActionTile(AppIcons.ArrowForward, "Forward", Modifier.weight(1f), enabled = tab.canGoForward || tab.historyStack.size > 1, onLongClick = { showBackHistory = true }) { store.goForward() }
+                    ActionTile(if (tab.loading) AppIcons.Stop else AppIcons.Refresh, if (tab.loading) "Stop" else "Reload", Modifier.weight(1f)) { store.reload(); onDismiss() }
+                    ActionTile(AppIcons.Share, "Share", Modifier.weight(1f)) { shareText(context, tab.url, tab.title); onDismiss() }
                 }
 
                 ShieldCard(store, tab, shieldOn, onToggleShieldForSite)
 
                 SheetGroup {
-                    SheetSwitchRow(Icons.Outlined.DesktopWindows, "Desktop site", null, tab.desktop) { store.toggleDesktop(tab) }
+                    SheetSwitchRow(AppIcons.DesktopWindows, "Desktop site", null, tab.desktop) { store.toggleDesktop(tab) }
                     SettingsDivider()
-                    SheetSwitchRow(Icons.Outlined.PushPin, "Pin tab", "Keep it in the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
+                    SheetSwitchRow(AppIcons.PushPin, "Pin tab", "Keep it in the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Home, "Home") { showBackHistory = false; onDismiss(); store.goHome() }
+                    SheetRow(AppIcons.Home, "Home") { showBackHistory = false; onDismiss(); store.goHome() }
                 }
                 SheetGroup {
-                    SheetRow(Icons.Outlined.Print, "Print") { store.printTab(tab); onDismiss() }
+                    SheetRow(AppIcons.Print, "Print") { store.printTab(tab); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.PictureAsPdf, "Save as PDF") { store.saveTabAsPdf(tab); onDismiss() }
+                    SheetRow(AppIcons.PictureAsPdf, "Save as PDF") { store.saveTabAsPdf(tab); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.PhotoCamera, "Screenshot") { onScreenshot(false) }
+                    SheetRow(AppIcons.PhotoCamera, "Screenshot") { onScreenshot(false) }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.PhotoCamera, "Full-page screenshot") { onScreenshot(true) }
+                    SheetRow(AppIcons.PhotoCamera, "Full-page screenshot") { onScreenshot(true) }
                     SettingsDivider()
-                    SheetRow(Icons.Rounded.Add, "Add to Home screen") { store.message(addToHomeScreen(context, tab)); onDismiss() }
+                    SheetRow(AppIcons.Add, "Add to Home screen") { store.message(addToHomeScreen(context, tab)); onDismiss() }
                 }
                 SheetGroup {
-                    SheetRow(Icons.Outlined.FindInPage, "Find in page") { onFind() }
+                    SheetRow(AppIcons.FindInPage, "Find in page") { onFind() }
                     SettingsDivider()
                     SheetRow(
-                        Icons.Outlined.Translate,
+                        AppIcons.Translate,
                         if (tab.translated) "Show original" else "Translate",
                         tab.detectedLanguage?.let { "Detected language: $it" },
                     ) {
@@ -250,10 +219,10 @@ fun MenuSheet(
                         onDismiss()
                     }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.QrCodeScanner, "Scan QR code") { onScanQr() }
+                    SheetRow(AppIcons.QrCodeScanner, "Scan QR code") { onScanQr() }
                     SettingsDivider()
                     SheetSwitchRow(
-                        Icons.Outlined.MenuBook,
+                        AppIcons.MenuBook,
                         "Reader mode",
                         when {
                             tab.readerActive -> "Simplified view on"
@@ -269,12 +238,12 @@ fun MenuSheet(
                         }
                     }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
+                    SheetRow(AppIcons.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
                     if (!tab.private) {
                         val mark = store.bookmarkFor(tab.url)
                         SettingsDivider()
                         SheetRow(
-                            if (mark != null) Icons.Filled.Star else Icons.Outlined.Star,
+                            if (mark != null) AppIcons.StarFilled else AppIcons.Star,
                             if (mark != null) "Bookmarked" else "Bookmark",
                             mark?.folder,
                         ) {
@@ -284,7 +253,7 @@ fun MenuSheet(
                         }
                         SettingsDivider()
                         SheetRow(
-                            Icons.Rounded.Add,
+                            AppIcons.Add,
                             "Add shortcut",
                             if (store.shortcutFor(tab.url) != null) "On your start page" else "Pin a tile to the start page",
                         ) {
@@ -294,24 +263,24 @@ fun MenuSheet(
                         }
                     }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
+                    SheetRow(AppIcons.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
                     SettingsDivider()
                     SheetSwitchRow(com.zuno.browser.ui.ZunoIcons.Incognito, "Private mode", "Separate tabs, nothing saved", store.privateMode) { onNewPrivate() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Download, "Downloads", downloadsSub) { onDownloads() }
+                    SheetRow(AppIcons.Download, "Downloads", downloadsSub) { onDownloads() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Settings, "Settings") { onSettings() }
+                    SheetRow(AppIcons.Settings, "Settings") { onSettings() }
                 }
             } else {
                 Text("Zuno", style = MaterialTheme.typography.headlineMediumEmphasized, color = cs.onSurface, modifier = Modifier.padding(start = 8.dp))
                 SheetGroup {
                     SheetSwitchRow(com.zuno.browser.ui.ZunoIcons.Incognito, "Private mode", "Separate tabs, nothing saved", store.privateMode) { onNewPrivate() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
+                    SheetRow(AppIcons.Bookmark, "Library", "Bookmarks, history & closed tabs") { onLibrary(LibraryTab.BOOKMARKS) }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Download, "Downloads", downloadsSub) { onDownloads() }
+                    SheetRow(AppIcons.Download, "Downloads", downloadsSub) { onDownloads() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Settings, "Settings") { onSettings() }
+                    SheetRow(AppIcons.Settings, "Settings") { onSettings() }
                 }
             }
         }
@@ -351,7 +320,7 @@ private fun BackHistorySheet(store: BrowserStore, tab: Tab, onDone: () -> Unit) 
                             Text(host, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (i == tab.historyIndex) {
-                            Icon(Icons.Rounded.Check, "Current page", tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Icon(AppIcons.Check, "Current page", tint = cs.primary, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -370,26 +339,26 @@ fun TabActionsSheet(store: BrowserStore, tab: Tab, onDismiss: () -> Unit) {
         SheetBody {
             SiteHeader(store, tab)
             SheetGroup {
-                SheetSwitchRow(Icons.Outlined.PushPin, "Pinned", "In the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
+                SheetSwitchRow(AppIcons.PushPin, "Pinned", "In the grid at the top of the sidebar", tab.essential) { store.togglePin(tab) }
                 SettingsDivider()
-                SheetRow(Icons.Outlined.FileCopy, "Duplicate") { store.duplicate(tab); onDismiss() }
+                SheetRow(AppIcons.FileCopy, "Duplicate") { store.duplicate(tab); onDismiss() }
                 if (!tab.isBlank) {
                     SettingsDivider()
                     SheetRow(
-                        Icons.Filled.Splitscreen,
+                        AppIcons.SplitscreenFilled,
                         "Split view",
                         if (store.splitTabId == tab.id) "Tap to close split view" else "Show beside your current tab",
                     ) { store.toggleSplit(tab); onDismiss() }
                 }
                 if (!tab.isBlank) {
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
+                    SheetRow(AppIcons.ContentCopy, "Copy link") { copyToClipboard(context, tab.url); store.message("Link copied"); onDismiss() }
                 }
             }
             if (store.workspaces.size > 1) {
                 SheetGroup {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SettingIcon(Icons.Outlined.DriveFileMove)
+                        SettingIcon(AppIcons.DriveFileMove)
                         Spacer(Modifier.width(14.dp))
                         Text("Move to workspace", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     }
@@ -403,7 +372,7 @@ fun TabActionsSheet(store: BrowserStore, tab: Tab, onDismiss: () -> Unit) {
                             SheetHeaderButton(
                                 text = w.name,
                                 primary = current,
-                                icon = if (current) Icons.Rounded.Check else ZunoIcons.get(w.icon),
+                                icon = if (current) AppIcons.Check else ZunoIcons.get(w.icon),
                                 onClick = { if (!current) { store.moveToWorkspace(tab, w.id); onDismiss() } },
                             )
                         }
@@ -411,11 +380,11 @@ fun TabActionsSheet(store: BrowserStore, tab: Tab, onDismiss: () -> Unit) {
                 }
             }
             SheetGroup {
-                SheetRow(Icons.Rounded.Close, "Close other tabs") { store.closeOthers(tab); onDismiss() }
+                SheetRow(AppIcons.Close, "Close other tabs") { store.closeOthers(tab); onDismiss() }
             }
             BigActionButton(
                 "Close tab", { store.closeTab(tab); onDismiss() }, Modifier.fillMaxWidth(),
-                container = cs.errorContainer, content = cs.onErrorContainer, icon = Icons.Rounded.Close,
+                container = cs.errorContainer, content = cs.onErrorContainer, icon = AppIcons.Close,
             )
         }
     }
@@ -433,7 +402,7 @@ fun WorkspaceSheet(existing: Workspace?, canDelete: Boolean, onSave: (String, St
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 SheetHeaderButton("Cancel", primary = false, onClick = onDismiss)
                 Text(if (existing == null) "New workspace" else "Workspace", style = MaterialTheme.typography.titleLargeEmphasized, color = cs.onSurface)
-                SheetHeaderButton("Save", primary = true, icon = Icons.Rounded.Check, enabled = name.isNotBlank(), onClick = { onSave(name.trim(), icon) })
+                SheetHeaderButton("Save", primary = true, icon = AppIcons.Check, enabled = name.isNotBlank(), onClick = { onSave(name.trim(), icon) })
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(64.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(cs.primaryContainer), contentAlignment = Alignment.Center) {
@@ -470,7 +439,7 @@ fun WorkspaceSheet(existing: Workspace?, canDelete: Boolean, onSave: (String, St
             if (existing != null && canDelete) {
                 BigActionButton(
                     "Delete workspace", onDelete, Modifier.fillMaxWidth(),
-                    container = cs.errorContainer, content = cs.onErrorContainer, icon = Icons.Rounded.Delete,
+                    container = cs.errorContainer, content = cs.onErrorContainer, icon = AppIcons.Delete,
                 )
             }
         }
@@ -492,31 +461,31 @@ fun ContextMenuSheet(store: BrowserStore, req: ContextMenuRequest, onDismiss: ()
             }
             if (link != null) {
                 SheetGroup {
-                    SheetRow(Icons.AutoMirrored.Outlined.OpenInNew, "Open in new tab") { store.newTab(link, select = false, parent = req.tab); store.message("Opened in background"); onDismiss() }
+                    SheetRow(AppIcons.OpenInNew, "Open in new tab") { store.newTab(link, select = false, parent = req.tab); store.message("Opened in background"); onDismiss() }
                     SettingsDivider()
                     SheetRow(com.zuno.browser.ui.ZunoIcons.Incognito, "Open in private tab") { store.newTab(link, private = true, parent = req.tab); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.ContentCopy, "Copy link") { copyToClipboard(context, link); store.message("Link copied"); onDismiss() }
+                    SheetRow(AppIcons.ContentCopy, "Copy link") { copyToClipboard(context, link); store.message("Link copied"); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Share, "Share link") { shareText(context, link); onDismiss() }
+                    SheetRow(AppIcons.Share, "Share link") { shareText(context, link); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Download, "Download link") { store.downloads.saveUrl(link, req.tab.private); onDismiss() }
+                    SheetRow(AppIcons.Download, "Download link") { store.downloads.saveUrl(link, req.tab.private); onDismiss() }
                 }
             }
             if (req.isImage && src != null) {
                 SheetGroup {
-                    SheetRow(Icons.Outlined.Image, "Open image in new tab") { store.newTab(src, parent = req.tab); onDismiss() }
+                    SheetRow(AppIcons.Image, "Open image in new tab") { store.newTab(src, parent = req.tab); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Download, "Save image") { store.downloads.saveUrl(src, req.tab.private); onDismiss() }
+                    SheetRow(AppIcons.Download, "Save image") { store.downloads.saveUrl(src, req.tab.private); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.Share, "Share image") { store.downloads.shareImage(src); onDismiss() }
+                    SheetRow(AppIcons.Share, "Share image") { store.downloads.shareImage(src); onDismiss() }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.ImageSearch, "Search image with Google Lens") {
+                    SheetRow(AppIcons.ImageSearch, "Search image with Google Lens") {
                         store.newTab("https://lens.google.com/uploadbyurl?url=" + android.net.Uri.encode(src), parent = req.tab)
                         onDismiss()
                     }
                     SettingsDivider()
-                    SheetRow(Icons.Outlined.ContentCopy, "Copy image address") { copyToClipboard(context, src); store.message("Copied"); onDismiss() }
+                    SheetRow(AppIcons.ContentCopy, "Copy image address") { copyToClipboard(context, src); store.message("Copied"); onDismiss() }
                 }
             }
         }

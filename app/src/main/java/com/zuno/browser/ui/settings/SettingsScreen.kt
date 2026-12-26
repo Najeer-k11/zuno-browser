@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.settings
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,37 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BrightnessAuto
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Contrast
-import androidx.compose.material.icons.outlined.Cookie
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.GppGood
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Password
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Https
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.PrivacyTip
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Security
-import androidx.compose.material.icons.outlined.UnfoldLess
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -89,9 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.zuno.browser.BuildConfig
 import com.zuno.browser.browser.BrowserStore
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.ui.graphics.SolidColor
 import com.zuno.browser.browser.PermKind
 import com.zuno.browser.data.activeEngine
@@ -100,7 +68,6 @@ import com.zuno.browser.browser.monogram
 import com.zuno.browser.data.BrowserSettings
 import com.zuno.browser.data.SearchEngine
 import com.zuno.browser.engine.GeckoEngine
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import com.zuno.browser.ui.ChoiceSheet
 import com.zuno.browser.ui.browser.LibraryTab
 import com.zuno.browser.ui.ExpressiveDialog
@@ -173,7 +140,7 @@ fun SettingsScreen(
                 Modifier.size(44.dp).clip(CircleShape).background(cs.surfaceContainerHigh).elasticClickable(onClick = onBack)
                     .semantics { contentDescription = "Back" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, tint = cs.onSurface) }
+            ) { Icon(AppIcons.ArrowBack, null, tint = cs.onSurface) }
             Spacer(Modifier.height(18.dp))
             Text("Settings", style = MaterialTheme.typography.displaySmallEmphasized, color = cs.onBackground, modifier = Modifier.padding(start = 4.dp))
             Text(
@@ -186,13 +153,13 @@ fun SettingsScreen(
             ShieldHero(settings.adBlock, settings.blockedTotal) { onUpdate { it.copy(adBlock = !it.adBlock) } }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(Icons.Outlined.GppGood, "Strict", "tracking", settings.strictTracking, Modifier.weight(1f)) { onUpdate { it.copy(strictTracking = !it.strictTracking) } }
-                QuickTile(Icons.Outlined.Cookie, "Reject", "cookie banners", settings.cookieBanners, Modifier.weight(1f)) { onUpdate { it.copy(cookieBanners = !it.cookieBanners) } }
+                QuickTile(AppIcons.ShieldCheck, "Strict", "tracking", settings.strictTracking, Modifier.weight(1f)) { onUpdate { it.copy(strictTracking = !it.strictTracking) } }
+                QuickTile(AppIcons.Cookie, "Reject", "cookie banners", settings.cookieBanners, Modifier.weight(1f)) { onUpdate { it.copy(cookieBanners = !it.cookieBanners) } }
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile(Icons.Outlined.Https, "HTTPS", "only", settings.httpsOnly, Modifier.weight(1f)) { onUpdate { it.copy(httpsOnly = !it.httpsOnly) } }
-                QuickTile(Icons.Outlined.PrivacyTip, "Privacy", "control (GPC)", settings.globalPrivacyControl, Modifier.weight(1f)) { onUpdate { it.copy(globalPrivacyControl = !it.globalPrivacyControl) } }
+                QuickTile(AppIcons.Https, "HTTPS", "only", settings.httpsOnly, Modifier.weight(1f)) { onUpdate { it.copy(httpsOnly = !it.httpsOnly) } }
+                QuickTile(AppIcons.PrivacyTip, "Privacy", "control (GPC)", settings.globalPrivacyControl, Modifier.weight(1f)) { onUpdate { it.copy(globalPrivacyControl = !it.globalPrivacyControl) } }
             }
 
             // Look.
@@ -201,7 +168,7 @@ fun SettingsScreen(
                 {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RowBadge(Icons.Outlined.BrightnessAuto)
+                            RowBadge(AppIcons.BrightnessAuto)
                             Spacer(Modifier.width(14.dp))
                             Text("Theme", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                         }
@@ -210,7 +177,7 @@ fun SettingsScreen(
                     }
                 },
                 {
-                    ToggleRow(Icons.Outlined.Contrast, "Pure black", "True-black surfaces in dark mode", settings.theme.amoledBlack) { v ->
+                    ToggleRow(AppIcons.Contrast, "Pure black", "True-black surfaces in dark mode", settings.theme.amoledBlack) { v ->
                         onUpdate { it.copy(theme = it.theme.copy(amoledBlack = v)) }
                     }
                 },
@@ -230,49 +197,51 @@ fun SettingsScreen(
             Segments(
                 {
                     NavRow(
-                        Icons.Outlined.Language, "Default browser",
+                        AppIcons.Language, "Default browser",
                         if (isDefaultBrowser) "Zuno is your default" else "Tap to set Zuno",
                     ) {
                         if (isDefaultBrowser) store.message("Zuno is already your default browser")
                         else roleLauncher.launch(defaultBrowserIntent(context))
                     }
                 },
-                { NavRow(Icons.Outlined.Search, "Search engine", settings.activeEngine().label) { enginePicker = true } },
+                { NavRow(AppIcons.Search, "Search engine", settings.activeEngine().label) { enginePicker = true } },
                 {
                     NavRow(
-                        Icons.Outlined.Edit, "Custom engines",
+                        AppIcons.Edit, "Custom engines",
                         if (settings.customEngine.isNotBlank()) "Custom: ${settings.activeEngine().label}" else "${settings.customEngines.size} added",
                     ) { customEngineDialog = true }
                 },
-                { ToggleRow(Icons.Outlined.UnfoldLess, "Compact mode", "Bar slides away while you scroll", settings.compactMode) { v -> onUpdate { it.copy(compactMode = v) } } },
-                { ToggleRow(Icons.Outlined.Headphones, "Background play", "Keep music and videos playing when you leave Zuno", settings.backgroundPlay) { v -> onUpdate { it.copy(backgroundPlay = v) } } },
-                { ToggleRow(Icons.Outlined.Code, "JavaScript", if (settings.javaScript) "Needed for videos and most sites" else "Off: videos, menus and many sites won't work", settings.javaScript) { v -> onUpdate { it.copy(javaScript = v) } } },
-                { ToggleRow(Icons.Outlined.Refresh, "Pull to refresh", "Drag down from the top of a page to reload it", settings.pullToRefresh) { v -> onUpdate { it.copy(pullToRefresh = v) } } },
-                { ToggleRow(Icons.Outlined.Lightbulb, "Search suggestions", "Live suggestions from ${settings.searchEngine.label} while typing", settings.searchSuggestions) { v -> onUpdate { it.copy(searchSuggestions = v) } } },
+                { ToggleRow(AppIcons.UnfoldLess, "Compact mode", "Bar slides away while you scroll", settings.compactMode) { v -> onUpdate { it.copy(compactMode = v) } } },
+                { ToggleRow(AppIcons.Headphones, "Background play", "Keep music and videos playing when you leave Zuno", settings.backgroundPlay) { v -> onUpdate { it.copy(backgroundPlay = v) } } },
+                { ToggleRow(AppIcons.Code, "JavaScript", if (settings.javaScript) "Needed for videos and most sites" else "Off: videos, menus and many sites won't work", settings.javaScript) { v -> onUpdate { it.copy(javaScript = v) } } },
+                { ToggleRow(AppIcons.Refresh, "Pull to refresh", "Drag down from the top of a page to reload it", settings.pullToRefresh) { v -> onUpdate { it.copy(pullToRefresh = v) } } },
+                { ToggleRow(AppIcons.Lightbulb, "Search suggestions", "Live suggestions from ${settings.searchEngine.label} while typing", settings.searchSuggestions) { v -> onUpdate { it.copy(searchSuggestions = v) } } },
                 {
+                    val lockAuth = com.zuno.browser.ui.browser.rememberDeviceAuth("Unlock Zuno", "Confirm it's you to continue")
+                    val canLock = lockAuth.available()
                     ToggleRow(
-                        Icons.Outlined.Lock, "App lock",
-                        if (android.os.Build.VERSION.SDK_INT < 28) "Requires Android 9 or later" else "Fingerprint, face, or PIN unlock when Zuno resumes",
+                        AppIcons.Lock, "App lock",
+                        if (canLock) "Fingerprint, face, or PIN unlock when Zuno resumes" else "Set a screen lock in Android Settings first",
                         settings.appLock,
                     ) { v ->
-                        if (v && android.os.Build.VERSION.SDK_INT < 28) store.message("App lock requires Android 9 or later")
+                        if (v && !canLock) store.message("Set a screen lock in Android Settings first")
                         else onUpdate { it.copy(appLock = v) }
                     }
                 },
-                { ToggleRow(Icons.Outlined.Security, "Secure DNS", "Encrypted DNS lookups", settings.secureDns) { v -> onUpdate { it.copy(secureDns = v) } } },
-                { ToggleRow(Icons.Outlined.Image, "Block images", "Pages load faster; some sites may look broken", settings.blockImages) { v -> onUpdate { it.copy(blockImages = v) } } },
-                { NavRow(Icons.Outlined.TextFields, "Text size", "${settings.textScale}%") { textScalePicker = true } },
+                { ToggleRow(AppIcons.ShieldKey, "Secure DNS", "Encrypted DNS lookups", settings.secureDns) { v -> onUpdate { it.copy(secureDns = v) } } },
+                { ToggleRow(AppIcons.Image, "Block images", "Pages load faster; some sites may look broken", settings.blockImages) { v -> onUpdate { it.copy(blockImages = v) } } },
+                { NavRow(AppIcons.TextFields, "Text size", "${settings.textScale}%") { textScalePicker = true } },
             )
 
             // Shield extras.
             SectionTitle("Blocking")
             val ubo = extensions.firstOrNull { it.id == GeckoEngine.UBO_ID }
             val rows = buildList<@Composable () -> Unit> {
-                add { NavRow(Icons.Outlined.Block, "Allowed sites", if (settings.allowlist.isEmpty()) "None" else "${settings.allowlist.size} paused") { allowDialog = true } }
-                add { NavRow(Icons.Outlined.Security, "Site permissions", if (settings.sitePermissions.isEmpty()) "None remembered" else "${settings.sitePermissions.size} remembered") { sitePermDialog = true } }
+                add { NavRow(AppIcons.Block, "Allowed sites", if (settings.allowlist.isEmpty()) "None" else "${settings.allowlist.size} paused") { allowDialog = true } }
+                add { NavRow(AppIcons.ShieldKey, "Site permissions", if (settings.sitePermissions.isEmpty()) "None remembered" else "${settings.sitePermissions.size} remembered") { sitePermDialog = true } }
                 add {
                     NavRow(
-                        Icons.Outlined.Extension, "uBlock Origin",
+                        AppIcons.Extension, "uBlock Origin",
                         when {
                             installing -> "Installing…"
                             ubo != null -> "Installed · tap to remove"
@@ -292,7 +261,7 @@ fun SettingsScreen(
                         }
                     }
                 }
-                add { NavRow(Icons.Outlined.Extension, "Extensions", if (extensions.isEmpty()) "None installed" else "${extensions.size} installed") { extensionsDialog = true } }
+                add { NavRow(AppIcons.Extension, "Extensions", if (extensions.isEmpty()) "None installed" else "${extensions.size} installed") { extensionsDialog = true } }
             }
             Segments(*rows.toTypedArray())
 
@@ -301,13 +270,13 @@ fun SettingsScreen(
             Segments(
                 {
                     NavRow(
-                        Icons.Outlined.Password, "Passwords",
+                        AppIcons.Password, "Passwords",
                         if (store.vaultUnlocked) "${store.passwordEntries.size} saved" else "Locked",
                     ) { onOpenPasswords() }
                 },
-                { NavRow(Icons.Outlined.BookmarkBorder, "Bookmarks", "${store.bookmarks.size} saved") { onOpenLibrary(LibraryTab.BOOKMARKS) } },
-                { NavRow(Icons.Outlined.History, "History", "${store.history.size} entries") { onOpenLibrary(LibraryTab.HISTORY) } },
-                { NavRow(Icons.Outlined.DeleteSweep, "Clear browsing data", "Cookies, cache and site storage", danger = true) { clearDialog = true } },
+                { NavRow(AppIcons.Bookmark, "Bookmarks", "${store.bookmarks.size} saved") { onOpenLibrary(LibraryTab.BOOKMARKS) } },
+                { NavRow(AppIcons.History, "History", "${store.history.size} entries") { onOpenLibrary(LibraryTab.HISTORY) } },
+                { NavRow(AppIcons.DeleteSweep, "Clear browsing data", "Cookies, cache and site storage", danger = true) { clearDialog = true } },
             )
 
             // Footer.
@@ -356,7 +325,7 @@ fun SettingsScreen(
     if (customEngineDialog) {
         ExpressiveDialog(
             onDismiss = { customEngineDialog = false },
-            icon = Icons.Outlined.Search,
+            icon = AppIcons.Search,
             title = "Custom engines",
             text = "Add any search engine by its query URL — use %s where the search text goes. Tap an engine to use it.",
             confirmLabel = "Done",
@@ -413,7 +382,7 @@ fun SettingsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (selected) Icon(Icons.Rounded.Check, "Selected", tint = cs.primary, modifier = Modifier.size(22.dp))
+                            if (selected) Icon(AppIcons.Check, "Selected", tint = cs.primary, modifier = Modifier.size(22.dp))
                             Box(
                                 Modifier.size(44.dp).clip(CircleShape).elasticClickable {
                                     onUpdate {
@@ -424,7 +393,7 @@ fun SettingsScreen(
                                     }
                                 }.semantics { contentDescription = "Remove ${decoded?.label ?: entry}" },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                            ) { Icon(AppIcons.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                         }
                     }
                 }
@@ -446,7 +415,7 @@ fun SettingsScreen(
     if (extensionsDialog) {
         ExpressiveDialog(
             onDismiss = { extensionsDialog = false; browsingExt = false },
-            icon = Icons.Outlined.Extension,
+            icon = AppIcons.Extension,
             title = "Extensions",
             text = if (browsingExt) "Search Mozilla's add-on store. Installing accepts each extension's permissions."
                    else "Installed extensions. Zuno Shield and Reader are built in.",
@@ -472,7 +441,7 @@ fun SettingsScreen(
                                 .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RowBadge(Icons.Outlined.Extension)
+                            RowBadge(AppIcons.Extension)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(meta.name ?: ext.id, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -493,7 +462,7 @@ fun SettingsScreen(
                                         onBack()
                                     }.semantics { contentDescription = "Open ${meta.name ?: ext.id} options" },
                                     contentAlignment = Alignment.Center,
-                                ) { Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                                ) { Icon(AppIcons.OpenInNew, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                             }
                             Switch(
                                 checked = meta.enabled,
@@ -505,10 +474,10 @@ fun SettingsScreen(
                                     store.message("${meta.name ?: ext.id} removed")
                                 }.semantics { contentDescription = "Remove ${meta.name ?: ext.id}" },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Rounded.Delete, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                            ) { Icon(AppIcons.Delete, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                         }
                     }
-                    com.zuno.browser.ui.SheetHeaderButton("Browse add-ons", primary = true, icon = Icons.Rounded.Add, onClick = { browsingExt = true })
+                    com.zuno.browser.ui.SheetHeaderButton("Browse add-ons", primary = true, icon = AppIcons.Add, onClick = { browsingExt = true })
                 } else {
                     Box(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.primary.copy(alpha = .07f))
@@ -573,7 +542,7 @@ fun SettingsScreen(
     if (clearDialog) {
         ExpressiveDialog(
             onDismiss = { clearDialog = false },
-            icon = Icons.Outlined.DeleteSweep,
+            icon = AppIcons.DeleteSweep,
             title = "Clear browsing data?",
             text = "Choose what to remove. History is managed separately in your library.",
             confirmLabel = "Clear",
@@ -593,16 +562,16 @@ fun SettingsScreen(
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                ToggleRow(Icons.Outlined.Cookie, "Cookies & site data", "Signs you out of sites", clearCookies) { clearCookies = it }
-                ToggleRow(Icons.Outlined.DeleteSweep, "Cache", "Saved page files and images", clearCache) { clearCache = it }
-                ToggleRow(Icons.Outlined.Security, "Site settings", "Saved permissions and preferences per site", clearSiteSettings) { clearSiteSettings = it }
+                ToggleRow(AppIcons.Cookie, "Cookies & site data", "Signs you out of sites", clearCookies) { clearCookies = it }
+                ToggleRow(AppIcons.DeleteSweep, "Cache", "Saved page files and images", clearCache) { clearCache = it }
+                ToggleRow(AppIcons.ShieldKey, "Site settings", "Saved permissions and preferences per site", clearSiteSettings) { clearSiteSettings = it }
             }
         }
     }
     if (allowDialog) {
         ExpressiveDialog(
             onDismiss = { allowDialog = false },
-            icon = Icons.Outlined.Block,
+            icon = AppIcons.Block,
             title = "Allowed sites",
             text = if (settings.allowlist.isEmpty()) "Shield is active everywhere. Pause it for a site from the shield in the address bar." else "Zuno Shield is paused on these sites.",
             confirmLabel = "Done",
@@ -622,7 +591,7 @@ fun SettingsScreen(
                                 Modifier.size(44.dp).clip(CircleShape).elasticClickable { onUpdate { it.copy(allowlist = it.allowlist - host) } }
                                     .semantics { contentDescription = "Remove $host" },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                            ) { Icon(AppIcons.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                         }
                     }
                 }
@@ -632,7 +601,7 @@ fun SettingsScreen(
     if (sitePermDialog) {
         ExpressiveDialog(
             onDismiss = { sitePermDialog = false },
-            icon = Icons.Outlined.Security,
+            icon = AppIcons.ShieldKey,
             title = "Site permissions",
             text = if (settings.sitePermissions.isEmpty()) "No remembered decisions. When a site asks for your camera, microphone or location, you can allow or block it and choose to remember the choice here." else "Remembered choices, per site. Remove one and Zuno will ask again next time.",
             confirmLabel = "Done",
@@ -660,7 +629,7 @@ fun SettingsScreen(
                                 Modifier.size(44.dp).clip(CircleShape).elasticClickable { store.clearSitePermission(entry) }
                                     .semantics { contentDescription = "Forget $entry" },
                                 contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                            ) { Icon(AppIcons.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
                         }
                     }
                 }
@@ -745,7 +714,7 @@ private fun NavRow(icon: ImageVector, title: String, value: String?, badge: Stri
                 Text(badge, style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onPrimary)
             }
         } else {
-            Icon(Icons.Rounded.ChevronRight, null, tint = cs.onSurfaceVariant)
+            Icon(AppIcons.ChevronRight, null, tint = cs.onSurfaceVariant)
         }
     }
 }
@@ -770,7 +739,7 @@ private fun ShieldHero(on: Boolean, blocked: Long, onToggle: () -> Unit) {
                 .background(if (on) cs.tertiary else cs.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Shield, null, tint = if (on) cs.onTertiary else cs.onSurfaceVariant, modifier = Modifier.size(30.dp).graphicsLayer { rotationZ = -rot })
+            Icon(AppIcons.Shield, null, tint = if (on) cs.onTertiary else cs.onSurfaceVariant, modifier = Modifier.size(30.dp).graphicsLayer { rotationZ = -rot })
         }
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
@@ -813,9 +782,9 @@ private fun QuickTile(icon: ImageVector, title: String, subtitle: String, on: Bo
 private fun ThemeSegments(value: DarkMode, onSelect: (DarkMode) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val items = listOf(
-        DarkMode.SYSTEM to Icons.Outlined.BrightnessAuto,
-        DarkMode.LIGHT to Icons.Outlined.LightMode,
-        DarkMode.DARK to Icons.Outlined.DarkMode,
+        DarkMode.SYSTEM to AppIcons.BrightnessAuto,
+        DarkMode.LIGHT to AppIcons.LightMode,
+        DarkMode.DARK to AppIcons.DarkMode,
     )
     Row(Modifier.fillMaxWidth().padding(start = 54.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         items.forEachIndexed { i, (mode, icon) ->
@@ -835,7 +804,7 @@ private fun ThemeSegments(value: DarkMode, onSelect: (DarkMode) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(if (sel) Icons.Rounded.Check else icon, null, tint = fg, modifier = Modifier.size(18.dp))
+                Icon(if (sel) AppIcons.Check else icon, null, tint = fg, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(mode.label, style = MaterialTheme.typography.labelLargeEmphasized, color = fg)
             }

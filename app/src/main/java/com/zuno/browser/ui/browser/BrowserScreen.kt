@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -75,17 +78,7 @@ import com.zuno.browser.browser.SitePermissionPrompt
 import com.zuno.browser.browser.Tab
 import com.zuno.browser.browser.Workspace
 import com.zuno.browser.data.BrowserSettings
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Switch
-import androidx.compose.material.icons.rounded.Close
 import com.zuno.browser.engine.GeckoEngine
 import com.zuno.browser.ui.BigActionButton
 import com.zuno.browser.ui.SettingIcon
@@ -162,6 +155,15 @@ fun BrowserScreen(
     val splitTab = store.tabs.firstOrNull { it.id == store.splitTabId && it.id != tab?.id }
     val shieldOn = settings.adBlock
     val showStart = tab == null || tab.isBlank || tab.showHome
+    // Page theme color tints the strip behind the system status bar; app background otherwise.
+    // Hidden on the start page / lock screen so those keep the app theme.
+    val pageTheme = tab?.takeIf { !it.showHome && !locked }?.themeColor
+    val topBarColor = pageTheme?.let { Color(it) } ?: cs.background
+    LaunchedEffect(pageTheme, topBarColor) {
+        val win = activity?.window ?: return@LaunchedEffect
+        WindowInsetsControllerCompat(win, win.decorView).isAppearanceLightStatusBars =
+            isLightColor(topBarColor.toArgb())
+    }
 
     // Gecko follows the in-app theme for prefers-color-scheme.
     LaunchedEffect(dark) {
@@ -241,7 +243,7 @@ fun BrowserScreen(
         com.zuno.browser.ui.ExpressiveDialog(
             onDismiss = close,
             title = "Block more ads",
-            icon = androidx.compose.material.icons.Icons.Outlined.Extension,
+            icon = AppIcons.Extension,
             text = "Zuno Shield blocks common ad networks. For the strongest blocking of in-page ads, pop-ups and video ads, add uBlock Origin, the free open-source blocker from Mozilla's add-on store. You can remove it any time in Settings.",
             confirmLabel = "Add uBlock Origin",
             onConfirm = {
@@ -265,42 +267,11 @@ fun BrowserScreen(
         )
     }
 
-    // App lock: framework biometric prompt (no extra dependency); locked state lives here so
+    // App lock: framework device-credential prompt (see DeviceAuth); locked state lives here so
     // the overlay can cover the browser until the user authenticates.
-    fun canBiometricAuth(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < 28) return false
-        val act = activity ?: return false
-        val bm = act.getSystemService(android.hardware.biometrics.BiometricManager::class.java) ?: return false
-        val authenticators = android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        return bm.canAuthenticate(authenticators) == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
-    }
-
-    fun promptBiometric() {
-        val act = activity ?: return
-        if (android.os.Build.VERSION.SDK_INT < 28) return
-        val executor = androidx.core.content.ContextCompat.getMainExecutor(act)
-        val builder = android.hardware.biometrics.BiometricPrompt.Builder(act)
-            .setTitle("Unlock Zuno")
-            .setSubtitle("Confirm it's you to continue")
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            builder.setAllowedAuthenticators(
-                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-            )
-        } else {
-            @Suppress("DEPRECATION") builder.setDeviceCredentialAllowed(true)
-        }
-        builder.build().authenticate(
-            android.os.CancellationSignal(),
-            executor,
-            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult) {
-                    locked = false
-                }
-            },
-        )
-    }
+    val appAuth = rememberDeviceAuth("Unlock Zuno", "Confirm it's you to continue")
+    fun canBiometricAuth(): Boolean = appAuth.available()
+    fun promptBiometric() = appAuth.authenticate { locked = false }
 
     LaunchedEffect(locked) { if (locked) promptBiometric() }
     LaunchedEffect(Unit) { if (settings.appLock && canBiometricAuth()) locked = true }
@@ -326,7 +297,7 @@ fun BrowserScreen(
                 }
                 androidx.lifecycle.Lifecycle.Event.ON_START -> {
                     store.downloads.foreground = true
-                    if (currentSettings.appLock && canBiometricAuth()) locked = true
+                    if (currentSettings.appLock && canBiometricAuth() && !appAuth.settling()) locked = true
                     val s = store.selectedTab?.session
                     val view = geckoView
                     if (s != null && pausedOnStop === s) {
@@ -383,7 +354,7 @@ fun BrowserScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(cs.background)) {
+    Box(Modifier.fillMaxSize().background(topBarColor)) {
         // 1. Web content.
         val bgArgb = cs.background.toArgb()
         Box(Modifier.fillMaxSize().then(if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars))) {
@@ -409,7 +380,7 @@ fun BrowserScreen(
                                 .elasticClickable { store.clearSplit() }
                                 .semantics { contentDescription = "Exit split view" },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Rounded.Close, null, tint = cs.onErrorContainer, modifier = Modifier.size(20.dp)) }
+                        ) { Icon(AppIcons.Close, null, tint = cs.onErrorContainer, modifier = Modifier.size(20.dp)) }
                     }
                 }
             } else {
@@ -472,7 +443,7 @@ fun BrowserScreen(
                             shieldOn = shieldOn && tab?.let { !store.isAllowlisted(it.url) } != false,
                             onTabs = { showSidebar = true },
                             onAddress = { search = tab?.takeIf { (!it.isBlank && !it.showHome) || (it.showHome && !it.essential) }; searchOpen = true },
-                            onShield = { if (tab != null && !tab.isBlank) showSiteInfo = true else showMenu = true },
+                            onShield = { if (tab != null && !tab.isBlank && !tab.showHome) showSiteInfo = true else showMenu = true },
                             onMenu = { showMenu = true },
                             onNewTab = { search = null; searchOpen = true },
                             onSwipeTab = { dir ->
@@ -563,7 +534,9 @@ fun BrowserScreen(
     if (showMenu) {
         MenuSheet(
             store = store,
-            tab = tab,
+            // On the home screen the tab's page is hidden behind the start page: the ⋯ menu
+            // must be the plain app menu, not page actions (Find/Share/…) for an unseen page.
+            tab = tab?.takeIf { !it.showHome },
             shieldOn = shieldOn,
             onToggleShieldForSite = { tab?.let { toggleShieldForSite(it) } },
             onFind = { showMenu = false; findQuery = ""; findResult = 0 to 0; finding = true },
@@ -576,7 +549,7 @@ fun BrowserScreen(
             onScanQr = { showMenu = false; showQrScan = true },
         )
     }
-    if (showSiteInfo && tab != null) {
+    if (showSiteInfo && tab != null && !tab.showHome) {
         SiteInfoSheet(
             store = store,
             tab = tab,
@@ -611,7 +584,7 @@ fun BrowserScreen(
     store.pendingLogin?.let { p ->
         com.zuno.browser.ui.ExpressiveDialog(
             onDismiss = { store.dismissPendingLogin() },
-            icon = Icons.Outlined.Lock,
+            icon = AppIcons.Lock,
             title = "Save login?",
             text = "Save ${p.username.ifBlank { "this login" }} for ${p.host} in your encrypted vault? Zuno will fill it next time you visit.",
             confirmLabel = "Save",
@@ -642,7 +615,7 @@ fun BrowserScreen(
                 Box(
                     Modifier.size(84.dp).clip(androidx.compose.material3.MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Outlined.Lock, null, Modifier.size(40.dp), tint = cs.onPrimaryContainer) }
+                ) { Icon(AppIcons.Lock, null, Modifier.size(40.dp), tint = cs.onPrimaryContainer) }
                 Spacer(Modifier.height(20.dp))
                 Text("Zuno is locked", style = MaterialTheme.typography.titleLargeEmphasized, color = cs.onSurface)
                 Spacer(Modifier.height(8.dp))
@@ -738,7 +711,7 @@ private fun SitePermissionDialog(prompt: SitePermissionPrompt, onChoose: (allowe
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SettingIcon(Icons.Outlined.History)
+                SettingIcon(AppIcons.History)
                 Spacer(Modifier.width(14.dp))
                 Text("Remember for this site", style = MaterialTheme.typography.titleMedium, color = cs.onSurface, modifier = Modifier.weight(1f))
                 Switch(checked = remember, onCheckedChange = { remember = it })
@@ -748,11 +721,11 @@ private fun SitePermissionDialog(prompt: SitePermissionPrompt, onChoose: (allowe
 }
 
 private fun permKindIcon(kind: PermKind): androidx.compose.ui.graphics.vector.ImageVector = when (kind) {
-    PermKind.CAMERA -> Icons.Outlined.PhotoCamera
-    PermKind.MICROPHONE -> Icons.Outlined.Mic
-    PermKind.LOCATION -> Icons.Outlined.LocationOn
-    PermKind.NOTIFICATIONS -> Icons.Outlined.Notifications
-    PermKind.STORAGE -> Icons.Outlined.Storage
+    PermKind.CAMERA -> AppIcons.PhotoCamera
+    PermKind.MICROPHONE -> AppIcons.Mic
+    PermKind.LOCATION -> AppIcons.LocationOn
+    PermKind.NOTIFICATIONS -> AppIcons.Notifications
+    PermKind.STORAGE -> AppIcons.Storage
 }
 
 private fun permKindDescription(kind: PermKind): String = when (kind) {
@@ -761,6 +734,14 @@ private fun permKindDescription(kind: PermKind): String = when (kind) {
     PermKind.LOCATION -> "Know your location"
     PermKind.NOTIFICATIONS -> "Show notifications"
     PermKind.STORAGE -> "Store more data on this device"
+}
+
+/** True when [argb] is light enough to need dark system-bar icons on top of it. */
+private fun isLightColor(argb: Int): Boolean {
+    val lum = 0.2126f * android.graphics.Color.red(argb) +
+        0.7152f * android.graphics.Color.green(argb) +
+        0.0722f * android.graphics.Color.blue(argb)
+    return lum / 255f > 0.6f
 }
 
 /** One GeckoView pane bound to [session]; reattaches whenever [version] or the session changes. */

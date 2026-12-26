@@ -10,6 +10,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.util.Log
 import android.print.PrintAttributes
 import android.print.PrintManager
 import androidx.core.content.ContextCompat
@@ -32,6 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -102,6 +105,8 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     /** Fetched site icons by host, decoded once and shared by every badge in the UI. */
     val favicons = mutableStateMapOf<String, Bitmap>()
     private val failedFaviconHosts = mutableSetOf<String>()
+    /** Caps concurrent favicon HTTP fetches so startup warmup can't starve the first page load. */
+    private val faviconGate = Semaphore(4)
     /** Decrypted vault entries; plaintext only lives here while [vaultUnlocked]. */
     val passwordEntries = mutableStateListOf<PasswordEntry>()
     var vaultUnlocked by mutableStateOf(false)
@@ -169,10 +174,16 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         GeckoEngine.onShieldReady = { tabs.forEach { t -> t.session?.let { attachShield(t, it) } } }
         GeckoEngine.onReaderReady = { tabs.forEach { t -> t.session?.let { attachReader(t, it) } } }
         GeckoEngine.onLoginReady = { tabs.forEach { t -> t.session?.let { attachLogins(t, it) } } }
-        // Warm the favicon cache for restored tabs and saved bookmarks.
-        tabs.filter { !it.private && !it.isBlank }.take(50).forEach { maybeFetchFavicon(it.url) }
-        bookmarks.take(100).forEach { maybeFetchFavicon(it.url) }
-        shortcuts.take(50).forEach { maybeFetchFavicon(it.url) }
+        // Warm the favicon cache for restored tabs and saved bookmarks — but only after the
+        // first page has had the network to itself. Firing up to ~200 HTTPS favicon requests
+        // during cold start measurably delays that first navigation (DNS/radio/bandwidth
+        // contention); icons for pages actually visited still fetch immediately on navigation.
+        scope.launch {
+            delay(FAVICON_WARMUP_DELAY_MS)
+            tabs.filter { !it.private && !it.isBlank }.take(50).forEach { maybeFetchFavicon(it.url) }
+            bookmarks.take(100).forEach { maybeFetchFavicon(it.url) }
+            shortcuts.take(50).forEach { maybeFetchFavicon(it.url) }
+        }
     }
 
     private var settingsApplied = false
@@ -212,8 +223,16 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         runCatching {
             if (file.exists()) {
                 val root = JSONObject(file.readText())
-                root.optJSONArray("workspaces")?.let { a -> for (i in 0 until a.length()) workspaces += Workspace.fromJson(a.getJSONObject(i)) }
-                root.optJSONArray("tabs")?.let { a -> for (i in 0 until a.length()) tabs += Tab.fromJson(a.getJSONObject(i)) }
+                // Per-entry guards: one damaged row (older build, torn write) skips that entry
+                // instead of aborting the whole restore — after days away this is the launch path.
+                root.optJSONArray("workspaces")?.let { a ->
+                    for (i in 0 until a.length()) runCatching { Workspace.fromJson(a.getJSONObject(i)) }
+                        .onSuccess { workspaces += it }
+                }
+                root.optJSONArray("tabs")?.let { a ->
+                    for (i in 0 until a.length()) runCatching { Tab.fromJson(a.getJSONObject(i)) }
+                        .onSuccess { tabs += it }
+                }
                 activeWorkspaceId = root.optString("active")
                 selectedTabId = root.optString("selected").takeIf { s -> s.isNotBlank() && tabs.any { it.id == s } }
                 root.optJSONObject("last")?.let { o -> o.keys().forEach { k -> lastSelected[k] = o.optString(k).ifBlank { null } } }
@@ -234,25 +253,25 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         runCatching {
             if (historyFile.exists()) {
                 val a = JSONArray(historyFile.readText())
-                for (i in 0 until a.length()) history += HistoryEntry.fromJson(a.getJSONObject(i))
+                for (i in 0 until a.length()) runCatching { HistoryEntry.fromJson(a.getJSONObject(i)) }.onSuccess { history += it }
             }
         }
         runCatching {
             if (bookmarksFile.exists()) {
                 val a = JSONArray(bookmarksFile.readText())
-                for (i in 0 until a.length()) bookmarks += BookmarkEntry.fromJson(a.getJSONObject(i))
+                for (i in 0 until a.length()) runCatching { BookmarkEntry.fromJson(a.getJSONObject(i)) }.onSuccess { bookmarks += it }
             }
         }
         runCatching {
             if (shortcutsFile.exists()) {
                 val a = JSONArray(shortcutsFile.readText())
-                for (i in 0 until a.length()) shortcuts += ShortcutEntry.fromJson(a.getJSONObject(i))
+                for (i in 0 until a.length()) runCatching { ShortcutEntry.fromJson(a.getJSONObject(i)) }.onSuccess { shortcuts += it }
             }
         }
         runCatching {
             if (closedFile.exists()) {
                 val a = JSONArray(closedFile.readText())
-                for (i in 0 until a.length()) closedTabs += ClosedTab.fromJson(a.getJSONObject(i))
+                for (i in 0 until a.length()) runCatching { ClosedTab.fromJson(a.getJSONObject(i)) }.onSuccess { closedTabs += it }
             }
         }
         // Closed tabs pointing at a deleted workspace land in the active one.
@@ -268,6 +287,23 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         }
     }
 
+    /**
+     * write-temp-then-rename so a kill mid-save (the OS reclaims idle apps without warning)
+     * can never leave a half-written file behind. The temp name is unique per write, so
+     * overlapping saves can't interleave into the same temp file either.
+     */
+    private fun writeAtomically(target: File, text: String) {
+        val tmp = File(target.parentFile, target.name + "." + System.nanoTime() + ".tmp")
+        // A failed write (disk full) must not strand a unique .tmp per save attempt.
+        try { tmp.writeText(text) } catch (e: java.io.IOException) { tmp.delete(); throw e }
+        if (!tmp.renameTo(target)) {
+            // rename refused (e.g. target is a directory): fall back to a direct write and
+            // drop the temp rather than losing this save silently.
+            runCatching { target.writeText(text) }
+            tmp.delete()
+        }
+    }
+
     fun saveNow() {
         val root = JSONObject()
             .put("workspaces", JSONArray(workspaces.map { it.toJson() }))
@@ -280,14 +316,13 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         val cuts = JSONArray(shortcuts.map { it.toJson() })
         val closed = JSONArray(closedTabs.take(MAX_CLOSED).map { it.toJson() })
         scope.launch(Dispatchers.IO) {
-            runCatching {
-                val tmp = File(file.parentFile, "tabs.json.tmp")
-                tmp.writeText(root.toString())
-                tmp.renameTo(file)
-                historyFile.writeText(hist.toString())
-                bookmarksFile.writeText(marks.toString())
-                shortcutsFile.writeText(cuts.toString())
-                closedFile.writeText(closed.toString())
+            // Independent writes: one failing file must not skip saving the others.
+            listOf(
+                file to root, historyFile to hist, bookmarksFile to marks,
+                shortcutsFile to cuts, closedFile to closed,
+            ).forEach { (f, json) ->
+                runCatching { writeAtomically(f, json.toString()) }
+                    .onFailure { Log.w(TAG, "save failed: ${f.name}", it) }
             }
         }
     }
@@ -725,8 +760,26 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         val session = GeckoSession(sessionSettings(tab))
         wire(tab, session)
         session.open(GeckoEngine.runtime)
-        val state = tab.savedState?.let { GeckoSession.SessionState.fromString(it) }
-        if (state != null) session.restoreState(state) else if (!tab.isBlank) session.loadUri(tab.url)
+        // The saved state was written by whatever build last had this tab open, possibly days
+        // (and updates) ago; a damaged or format-incompatible blob must fall back to a fresh
+        // load of the tab's URL instead of crashing the launch — and the state is dropped so
+        // onCrash recovery can't loop on the same poisoned blob.
+        val restored = runCatching {
+            val state = tab.savedState?.let { GeckoSession.SessionState.fromString(it) }
+            if (state != null) {
+                // Drop the blob before Gecko sees it: if it rejects or crashes on it, onCrash
+                // recovery reloads the URL fresh instead of retrying the same state forever.
+                // A successful restore re-saves state via onSessionStateChange.
+                tab.savedState = null
+                session.restoreState(state)
+                true
+            } else false
+        }.getOrElse { e ->
+            Log.w(TAG, "dropping unreadable saved session state for ${tab.url}", e)
+            tab.savedState = null
+            false
+        }
+        if (!restored && !tab.isBlank) session.loadUri(tab.url)
         tab.session = session
         tab.loaded = true
         return session
@@ -754,6 +807,9 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                     tab.adsBlocked = count
                 } else if (o.optString("type") == "pull-refresh" && tab.id == selectedTabId) {
                     session.reload()
+                } else if (o.optString("type") == "theme") {
+                    // Hex (or null) reported by the Shield content script; unparseable = no tint.
+                    tab.themeColor = runCatching { android.graphics.Color.parseColor(o.optString("color")) }.getOrNull()
                 }
                 return null
             }
@@ -978,6 +1034,7 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
                 tab.readerActive = false
                 tab.readerPort = null
                 tab.loginPort = null
+                tab.themeColor = null
             }
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false
@@ -1400,7 +1457,9 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
         if (host.isBlank() || host in favicons || host in failedFaviconHosts) return
         failedFaviconHosts += host
         scope.launch(Dispatchers.IO) {
-            val bmp = loadFaviconFromDisk(host) ?: fetchFavicon(host)?.also { saveFaviconToDisk(host, it) }
+            val bmp = faviconGate.withPermit {
+                loadFaviconFromDisk(host) ?: fetchFavicon(host)?.also { saveFaviconToDisk(host, it) }
+            }
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     favicons[host] = bmp
@@ -1511,8 +1570,10 @@ class BrowserStore(private val context: Context, private val repo: SettingsRepos
     }
 
     companion object {
+        private const val TAG = "ZunoStore"
         const val MAX_LIVE = 5
         const val MAX_CLOSED = 25
+        private const val FAVICON_WARMUP_DELAY_MS = 2_500L
         private const val TAB_UNDER_WINDOW_MS = 5_000L
         private val INTERNAL_SCHEMES = setOf("http", "https", "about", "data", "blob", "file", "resource", "moz-extension", "javascript", "view-source", "chrome")
     }

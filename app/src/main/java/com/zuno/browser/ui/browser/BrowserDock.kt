@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -29,14 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -170,7 +164,7 @@ fun BrowserDock(
             Box(
                 Modifier.size(40.dp).clip(CircleShape).elasticClickable(onClick = onMenu).semantics { contentDescription = "Menu" },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.MoreHoriz, null, tint = if (dark) cs.onSurface else cs.primary, modifier = Modifier.size(24.dp)) }
+            ) { Icon(AppIcons.MoreHoriz, null, tint = if (dark) cs.onSurface else cs.primary, modifier = Modifier.size(24.dp)) }
         }
         // Detached "+" exactly like ExpressiveDock's add button.
         Box(
@@ -181,7 +175,7 @@ fun BrowserDock(
                 .glass(CircleShape, if (dark) cs.primaryContainer.copy(alpha = .72f) else cs.primaryContainer.copy(alpha = .58f), .92f, shadowElevation = 10.dp)
                 .semantics { contentDescription = "New tab" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Add, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(26.dp)) }
+        ) { Icon(AppIcons.Add, null, tint = cs.onPrimaryContainer, modifier = Modifier.size(26.dp)) }
     }
 }
 
@@ -228,7 +222,7 @@ private fun ShieldChip(tab: Tab?, shieldOn: Boolean, onClick: () -> Unit) {
             .semantics { contentDescription = if (shieldOn) "Zuno Shield: $count blocked" else "Zuno Shield off for this site" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Shield, null, tint = fg, modifier = Modifier.size(16.dp))
+        Icon(AppIcons.Shield, null, tint = fg, modifier = Modifier.size(16.dp))
         AnimatedVisibility(
             visible = shieldOn && count > 0,
             enter = scaleIn(spring(dampingRatio = .5f, stiffness = 500f)) + fadeIn(tween(150)),
@@ -271,7 +265,7 @@ fun FindBar(
     ) {
         val (bg, fg) = chipColors()
         Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(bg), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Search, null, tint = fg, modifier = Modifier.size(20.dp))
+            Icon(AppIcons.Search, null, tint = fg, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
@@ -291,9 +285,9 @@ fun FindBar(
             Text(if (total == 0) "0" else "$current/$total", style = MaterialTheme.typography.labelLargeEmphasized, color = cs.primary)
             Spacer(Modifier.width(4.dp))
         }
-        SmallRound(Icons.Rounded.KeyboardArrowUp, "Previous", onPrev)
-        SmallRound(Icons.Rounded.KeyboardArrowDown, "Next", onNext)
-        SmallRound(Icons.Rounded.Close, "Close", onClose)
+        SmallRound(AppIcons.ExpandLess, "Previous", onPrev)
+        SmallRound(AppIcons.ExpandMore, "Next", onNext)
+        SmallRound(AppIcons.Close, "Close", onClose)
     }
 }
 

@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -42,13 +44,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.filled.Splitscreen
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -153,9 +148,9 @@ fun TabSidebar(
                     val n = ws?.let { store.tabsIn(it.id).size } ?: 0
                     Text(if (n == 1) "1 tab" else "$n tabs", style = MaterialTheme.typography.titleSmallEmphasized, color = cs.primary)
                 }
-                RoundTonalButton(Icons.Outlined.BookmarkBorder, "Library", onLibrary)
+                RoundTonalButton(AppIcons.Bookmark, "Library", onLibrary)
                 Spacer(Modifier.width(10.dp))
-                RoundTonalButton(Icons.Outlined.Settings, "Settings", onSettings)
+                RoundTonalButton(AppIcons.Settings, "Settings", onSettings)
             }
 
             SearchField(query, { query = it }, "Search tabs")
@@ -216,7 +211,7 @@ private fun PrivatePanel(
                     style = MaterialTheme.typography.titleSmallEmphasized, color = cs.tertiary,
                 )
             }
-            RoundTonalButton(Icons.Outlined.Settings, "Settings", onSettings)
+            RoundTonalButton(AppIcons.Settings, "Settings", onSettings)
         }
         SearchField(query, onQueryChange, "Search tabs")
         LazyColumn(
@@ -232,7 +227,7 @@ private fun PrivatePanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Add, null, tint = cs.tertiary, modifier = Modifier.size(22.dp))
+                        Icon(AppIcons.Add, null, tint = cs.tertiary, modifier = Modifier.size(22.dp))
                     }
                     Spacer(Modifier.width(12.dp))
                     Text("New private tab", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
@@ -256,7 +251,7 @@ private fun PrivatePanel(
                     .luminousElasticClickable(shape = shape, maxStretchPercent = .03f) { store.closeAllPrivate() },
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Close, null, tint = cs.onErrorContainer, modifier = Modifier.size(20.dp))
+                Icon(AppIcons.Close, null, tint = cs.onErrorContainer, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Close all private tabs", style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onErrorContainer)
             }
@@ -343,7 +338,7 @@ private fun WorkspaceTabs(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(cs.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Add, null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                    Icon(AppIcons.Add, null, tint = cs.primary, modifier = Modifier.size(22.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Text("New tab", style = MaterialTheme.typography.titleMedium, color = cs.onSurfaceVariant)
@@ -371,7 +366,7 @@ private fun TabRow(store: BrowserStore, tab: Tab, onSelect: (Tab) -> Unit, onTab
                 Box(
                     Modifier.fillMaxSize().clip(shape).background(cs.errorContainer).padding(end = 20.dp),
                     contentAlignment = Alignment.CenterEnd,
-                ) { Icon(Icons.Rounded.Close, null, tint = cs.onErrorContainer) }
+                ) { Icon(AppIcons.Close, null, tint = cs.onErrorContainer) }
             }
         },
     ) {
@@ -409,14 +404,14 @@ private fun TabRow(store: BrowserStore, tab: Tab, onSelect: (Tab) -> Unit, onTab
                 }
             }
             if (tab.private) Icon(com.zuno.browser.ui.ZunoIcons.Incognito, "Private", tint = cs.tertiary, modifier = Modifier.padding(horizontal = 4.dp).size(16.dp))
-            if (store.splitTabId == tab.id) Icon(Icons.Filled.Splitscreen, "Split view", tint = cs.primary, modifier = Modifier.padding(horizontal = 4.dp).size(16.dp))
+            if (store.splitTabId == tab.id) Icon(AppIcons.SplitscreenFilled, "Split view", tint = cs.primary, modifier = Modifier.padding(horizontal = 4.dp).size(16.dp))
             if (tab.pinned) {
-                Icon(Icons.Rounded.PushPin, "Pinned", tint = cs.primary, modifier = Modifier.padding(horizontal = 10.dp).size(18.dp))
+                Icon(AppIcons.PushPin, "Pinned", tint = cs.primary, modifier = Modifier.padding(horizontal = 10.dp).size(18.dp))
             } else {
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).elasticClickable { store.closeTab(tab) }.semantics { contentDescription = "Close ${tab.displayTitle}" },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
+                ) { Icon(AppIcons.Close, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp)) }
             }
         }
     }
@@ -493,6 +488,6 @@ private fun WorkspaceSwitcher(
             Modifier.size(48.dp).clip(CircleShape).background(cs.primaryContainer).elasticClickable(onClick = onAdd)
                 .semantics { contentDescription = "New workspace" },
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Add, null, tint = cs.onPrimaryContainer) }
+        ) { Icon(AppIcons.Add, null, tint = cs.onPrimaryContainer) }
     }
 }

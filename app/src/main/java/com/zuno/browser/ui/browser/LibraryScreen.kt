@@ -1,9 +1,18 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,7 +25,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,26 +36,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Upload
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,11 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zuno.browser.browser.BookmarkEntry
@@ -108,7 +97,7 @@ fun LibraryScreen(
             scope.launch(Dispatchers.IO) {
                 val ok = runCatching {
                     context.contentResolver.openOutputStream(uri)?.use {
-                        it.write(bookmarksToHtml(store.bookmarks).toByteArray(Charsets.UTF_8))
+                        it.write(com.zuno.browser.browser.BookmarkTransfer.toHtml(store.bookmarks).toByteArray(Charsets.UTF_8))
                     } ?: error("open")
                 }.isSuccess
                 withContext(Dispatchers.Main) { store.message(if (ok) "Bookmarks exported" else "Export failed") }
@@ -120,7 +109,7 @@ fun LibraryScreen(
             scope.launch(Dispatchers.IO) {
                 val parsed = runCatching {
                     val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: error("open")
-                    parseBookmarksHtml(text)
+                    com.zuno.browser.browser.BookmarkTransfer.parseHtml(text)
                 }.getOrDefault(emptyList())
                 withContext(Dispatchers.Main) {
                     val added = store.importBookmarks(parsed)
@@ -140,12 +129,23 @@ fun LibraryScreen(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            LibrarySegment(Icons.Outlined.BookmarkBorder, "Bookmarks", tab == LibraryTab.BOOKMARKS, Modifier.weight(1f)) { tab = LibraryTab.BOOKMARKS }
-            LibrarySegment(Icons.Outlined.History, "History", tab == LibraryTab.HISTORY, Modifier.weight(1f)) { tab = LibraryTab.HISTORY }
-            LibrarySegment(Icons.AutoMirrored.Rounded.Undo, "Closed", tab == LibraryTab.CLOSED, Modifier.weight(1f)) { tab = LibraryTab.CLOSED }
+            LibrarySegment(AppIcons.Bookmark, "Bookmarks", tab == LibraryTab.BOOKMARKS, Modifier.weight(1f)) { tab = LibraryTab.BOOKMARKS }
+            LibrarySegment(AppIcons.History, "History", tab == LibraryTab.HISTORY, Modifier.weight(1f)) { tab = LibraryTab.HISTORY }
+            LibrarySegment(AppIcons.Undo, "Closed", tab == LibraryTab.CLOSED, Modifier.weight(1f)) { tab = LibraryTab.CLOSED }
         }
 
-        when (tab) {
+        AnimatedContent(
+            targetState = tab,
+            modifier = Modifier.weight(1f),
+            transitionSpec = {
+                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                (slideInHorizontally(spring(dampingRatio = .82f, stiffness = 380f)) { it / 4 * dir } + fadeIn(tween(200))) togetherWith
+                    (slideOutHorizontally(spring(dampingRatio = .82f, stiffness = 380f)) { -it / 4 * dir } + fadeOut(tween(140)))
+            },
+            label = "libraryTab",
+        ) { shownTab ->
+        Column(Modifier.fillMaxSize()) {
+        when (shownTab) {
             LibraryTab.BOOKMARKS -> {
                 SearchField(query, { query = it }, "Search bookmarks")
                 val folders = store.bookmarkFolders
@@ -164,12 +164,12 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (store.bookmarks.isNotEmpty()) {
-                        SheetHeaderButton("Export", primary = false, icon = Icons.Outlined.Download, onClick = {
+                        SheetHeaderButton("Export", primary = false, icon = AppIcons.Download, onClick = {
                             exportLauncher.launch("zuno-bookmarks.html")
                         })
                         Spacer(Modifier.width(8.dp))
                     }
-                    SheetHeaderButton("Import", primary = true, icon = Icons.Outlined.Upload, onClick = {
+                    SheetHeaderButton("Import", primary = true, icon = AppIcons.Upload, onClick = {
                         importLauncher.launch(arrayOf("text/html", "*/*"))
                     })
                 }
@@ -179,8 +179,8 @@ fun LibraryScreen(
                         (q.isEmpty() || b.title.contains(q, true) || b.url.contains(q, true))
                 }
                 if (shown.isEmpty()) {
-                    EmptyLibrary(
-                        Icons.Outlined.BookmarkBorder,
+                    EmptyState(
+                        AppIcons.Bookmark,
                         if (q.isEmpty() && store.bookmarks.isEmpty()) "No bookmarks yet" else "No matches",
                         if (q.isEmpty() && store.bookmarks.isEmpty()) "Tap the star in a page's menu to save it here." else "Nothing matches \"$q\" in this folder.",
                         Modifier.weight(1f),
@@ -189,7 +189,7 @@ fun LibraryScreen(
                     LazyColumn(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         item(key = "count") { SectionLabel("${shown.size} bookmark${if (shown.size == 1) "" else "s"}") }
                         items(shown, key = { it.id }) { b ->
@@ -201,8 +201,8 @@ fun LibraryScreen(
                                 onClick = { store.newTab(b.url); onBack() },
                                 onLongClick = { copyToClipboard(context, b.url); store.message("Link copied") },
                             ) {
-                                SmallRound(Icons.Outlined.Edit, "Edit bookmark") { editing = b }
-                                SmallRound(Icons.Rounded.Delete, "Delete bookmark") { store.deleteBookmark(b.id); store.message("Bookmark deleted") }
+                                RowIconAction(AppIcons.Edit, "Edit bookmark") { editing = b }
+                                RowIconAction(AppIcons.Delete, "Delete bookmark") { store.deleteBookmark(b.id); store.message("Bookmark deleted") }
                             }
                         }
                         item(key = "spacer") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
@@ -215,8 +215,8 @@ fun LibraryScreen(
                 val q = query.trim()
                 val shown = if (q.isEmpty()) store.history else store.history.filter { it.title.contains(q, true) || it.url.contains(q, true) }
                 if (shown.isEmpty()) {
-                    EmptyLibrary(
-                        Icons.Outlined.History,
+                    EmptyState(
+                        AppIcons.History,
                         if (q.isEmpty()) "No history yet" else "No matches",
                         if (q.isEmpty()) "Pages you visit will show up here." else "Nothing matches \"$q\".",
                         Modifier.weight(1f),
@@ -226,17 +226,17 @@ fun LibraryScreen(
                     LazyColumn(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         item(key = "head") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${shown.size} page${if (shown.size == 1) "" else "s"}", style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                ClearChip { confirmClearHistory = true }
+                                DestructivePill("Clear", AppIcons.DeleteSweep) { confirmClearHistory = true }
                             }
                         }
                         groups.forEach { (label, entries) ->
                             item(key = "g$label") { SectionLabel(label) }
-                            items(entries, key = { "h$it.url" }) { h ->
+                            items(entries, key = { "h${it.url}#${it.time}" }) { h ->
                                 LibraryRow(
                                     title = h.title.ifBlank { hostOf(h.url) },
                                     subtitle = listOf(hostOf(h.url), relativeTime(h.time)).filter { it.isNotBlank() }.joinToString(" · "),
@@ -245,7 +245,7 @@ fun LibraryScreen(
                                     onClick = { store.newTab(h.url); onBack() },
                                     onLongClick = { copyToClipboard(context, h.url); store.message("Link copied") },
                                 ) {
-                                    SmallRound(Icons.Rounded.Delete, "Delete history entry") { store.deleteHistoryEntry(h); store.message("Removed from history") }
+                                    RowIconAction(AppIcons.Delete, "Delete history entry") { store.deleteHistoryEntry(h); store.message("Removed from history") }
                                 }
                             }
                         }
@@ -256,8 +256,8 @@ fun LibraryScreen(
 
             LibraryTab.CLOSED -> {
                 if (store.closedTabs.isEmpty()) {
-                    EmptyLibrary(
-                        Icons.AutoMirrored.Rounded.Undo,
+                    EmptyState(
+                        AppIcons.Undo,
                         "Nothing closed recently",
                         "Tabs you close will stay here until you reopen or clear them.",
                         Modifier.weight(1f),
@@ -266,15 +266,15 @@ fun LibraryScreen(
                     LazyColumn(
                         Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         item(key = "head") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("${store.closedTabs.size} closed tab${if (store.closedTabs.size == 1) "" else "s"}", style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                ClearChip { confirmClearClosed = true }
+                                DestructivePill("Clear", AppIcons.DeleteSweep) { confirmClearClosed = true }
                             }
                         }
-                        items(store.closedTabs.toList(), key = { "c$it.url$it.time" }) { c: ClosedTab ->
+                        items(store.closedTabs.toList(), key = { "c${it.url}#${it.time}" }) { c: ClosedTab ->
                             LibraryRow(
                                 title = c.title.ifBlank { hostOf(c.url) },
                                 subtitle = listOf(hostOf(c.url), relativeTime(c.time)).filter { it.isNotBlank() }.joinToString(" · "),
@@ -282,8 +282,8 @@ fun LibraryScreen(
                                 bitmap = store.faviconForHost(hostOf(c.url)),
                                 onClick = { store.restoreClosed(c); onBack() },
                             ) {
-                                SmallRound(Icons.AutoMirrored.Rounded.Undo, "Reopen tab") { store.restoreClosed(c); onBack() }
-                                SmallRound(Icons.Rounded.Close, "Remove from list") { store.removeClosed(c) }
+                                RowIconAction(AppIcons.Undo, "Reopen tab") { store.restoreClosed(c); onBack() }
+                                RowIconAction(AppIcons.Close, "Remove from list") { store.removeClosed(c) }
                             }
                         }
                         item(key = "spacer") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
@@ -291,30 +291,28 @@ fun LibraryScreen(
                 }
             }
         }
+        }
+        }
     }
 
     editing?.let { b ->
         var title by remember(b.id) { mutableStateOf(b.title) }
         var folderText by remember(b.id) { mutableStateOf(b.folder) }
-        ExpressiveDialog(
-            onDismiss = { editing = null },
-            icon = Icons.Outlined.Edit,
+        EditSheet(
             title = "Edit bookmark",
-            confirmLabel = "Save",
-            dismissLabel = "Cancel",
-            onConfirm = { store.updateBookmark(b.id, title, folderText); editing = null; store.message("Bookmark saved") },
+            canSave = title.trim() != b.title || folderText.trim() != b.folder,
+            onSave = { store.updateBookmark(b.id, title.trim(), folderText.trim()); editing = null; store.message("Bookmark saved") },
+            onDismiss = { editing = null },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LibraryField("Title", title) { title = it }
-                LibraryField("Folder", folderText) { folderText = it }
-                if (store.bookmarkFolders.isNotEmpty()) {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        store.bookmarkFolders.forEach { f ->
-                            FolderChip(f, folderText == f) { folderText = f }
-                        }
+            LabeledField("Title", title, { title = it })
+            LabeledField("Folder", folderText, { folderText = it })
+            if (store.bookmarkFolders.isNotEmpty()) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    store.bookmarkFolders.forEach { f ->
+                        FolderChip(f, folderText == f) { folderText = f }
                     }
                 }
             }
@@ -324,7 +322,7 @@ fun LibraryScreen(
     if (confirmClearHistory) {
         ExpressiveDialog(
             onDismiss = { confirmClearHistory = false },
-            icon = Icons.Outlined.DeleteSweep,
+            icon = AppIcons.DeleteSweep,
             title = "Clear all history?",
             text = "Every page in your history will be removed. This can't be undone.",
             confirmLabel = "Clear",
@@ -336,7 +334,7 @@ fun LibraryScreen(
     if (confirmClearClosed) {
         ExpressiveDialog(
             onDismiss = { confirmClearClosed = false },
-            icon = Icons.AutoMirrored.Rounded.Undo,
+            icon = AppIcons.Undo,
             title = "Clear recently closed?",
             text = "Closed tabs will no longer be reopenable from here.",
             confirmLabel = "Clear",
@@ -395,11 +393,11 @@ private fun LibraryRow(
     trailing: @Composable () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         Modifier.fillMaxWidth().clip(shape).background(groupContainer())
             .luminousElasticClickable(shape = shape, onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SiteBadge(badge, 44.dp, bitmap = bitmap)
@@ -412,72 +410,9 @@ private fun LibraryRow(
     }
 }
 
-@Composable
-private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(
-        Modifier.size(42.dp).clip(CircleShape)
-            .luminousElasticClickable(shape = CircleShape, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(21.dp)) }
-}
 
-@Composable
-private fun ClearChip(onClick: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
-    Row(
-        Modifier.height(40.dp).clip(shape).background(cs.errorContainer)
-            .luminousElasticClickable(shape = shape, onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.DeleteSweep, null, tint = cs.onErrorContainer, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Clear", style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onErrorContainer)
-    }
-}
 
-/** Labelled borderless field inside the edit-bookmark dialog (TextPrompt style). */
-@Composable
-private fun LibraryField(label: String, value: String, onChange: (String) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Column {
-        Text(label.uppercase(), style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-        Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(cs.primary.copy(alpha = .07f))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onChange,
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
-                cursorBrush = SolidColor(cs.primary),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
 
-@Composable
-private fun EmptyLibrary(icon: ImageVector, title: String, subtitle: String, modifier: Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            Modifier.size(72.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(34.dp), tint = cs.onPrimaryContainer) }
-        Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = cs.onSurface)
-        Spacer(Modifier.height(6.dp))
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
-}
 
 @Composable
 private fun SectionLabel(text: String) {
@@ -509,44 +444,4 @@ private fun historyGroups(entries: List<HistoryEntry>): List<Pair<String, List<H
     return buckets.entries.map { it.key to it.value }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Bookmark import/export (Netscape HTML format, understood by every major browser)
-// ---------------------------------------------------------------------------------------------
-
-private fun htmlEscape(s: String): String = s
-    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
-
-private fun htmlUnescape(s: String): String = s
-    .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
-    .replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
-
-private fun bookmarksToHtml(marks: List<BookmarkEntry>): String = buildString {
-    append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
-    append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
-    append("<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n")
-    marks.groupBy { it.folder }.forEach { (folder, items) ->
-        append(" <DT><H3 FOLDED>${htmlEscape(folder)}</H3>\n  <DL><p>\n")
-        items.forEach { b ->
-            append("  <DT><A HREF=\"${htmlEscape(b.url)}\" ADD_DATE=\"${b.created / 1000}\">${htmlEscape(b.title)}</A>\n")
-        }
-        append("  </DL><p>\n")
-    }
-    append("</DL><p>\n")
-}
-
-private fun parseBookmarksHtml(text: String): List<BookmarkEntry> {
-    val opts = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-    val folderRegex = Regex("<H3[^>]*>(.*?)</H3>", opts)
-    val linkRegex = Regex("<A\\s[^>]*?HREF\\s*=\\s*\"([^\"]+)\"[^>]*>(.*?)</A>", opts)
-    val tagRegex = Regex("<[^>]+>")
-    val folderEvents = folderRegex.findAll(text).map { m ->
-        m.range.first to htmlUnescape(m.groupValues[1].replace(tagRegex, "").trim()).ifBlank { "Bookmarks" }
-    }.toList()
-    return linkRegex.findAll(text).mapNotNull { m ->
-        val url = htmlUnescape(m.groupValues[1].trim())
-        if (!url.startsWith("http")) return@mapNotNull null
-        val folder = folderEvents.lastOrNull { it.first < m.range.first }?.second ?: "Bookmarks"
-        val title = htmlUnescape(m.groupValues[2].replace(tagRegex, "").trim()).ifBlank { hostOf(url) }
-        BookmarkEntry(url = url, title = title, folder = folder)
-    }.toList()
-}
+// Bookmark import/export lives in BookmarkTransfer (browser package) so it is unit-testable.

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Zuno Shield",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Built-in ad and tracker blocker for Zuno.",
   "browser_specific_settings": {
     "gecko": {

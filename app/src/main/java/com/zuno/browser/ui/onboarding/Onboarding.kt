@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.onboarding
 
+import com.zuno.browser.ui.AppIcons
+
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,20 +39,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.Cookie
-import androidx.compose.material.icons.outlined.Headphones
-import androidx.compose.material.icons.outlined.Https
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Swipe
-import androidx.compose.material.icons.outlined.UnfoldLess
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -87,32 +75,32 @@ private val PAGES = listOf(
     Page(
         "Zuno Browser",
         "A fast, private, expressive browser built on Mozilla's Gecko engine. No Chromium inside.",
-        listOf(Feature(Icons.Outlined.Lock, "Independent Gecko engine"), Feature(Icons.Outlined.Star, "Material Expressive design")),
+        listOf(Feature(AppIcons.Lock, "Independent Gecko engine"), Feature(AppIcons.Star, "Material Expressive design")),
     ) { WelcomeArt() },
     Page(
         "Zuno Shield",
         "Ads, trackers and cookie pop-ups are blocked before they load. Pause it per site anytime.",
         listOf(
-            Feature(Icons.Outlined.Shield, "Ad and tracker blocking"),
-            Feature(Icons.Outlined.Cookie, "Auto-reject cookie banners"),
-            Feature(Icons.Outlined.Https, "HTTPS-only and privacy signals"),
+            Feature(AppIcons.Shield, "Ad and tracker blocking"),
+            Feature(AppIcons.Cookie, "Auto-reject cookie banners"),
+            Feature(AppIcons.Https, "HTTPS-only and privacy signals"),
         ),
     ) { ShieldArt() },
     Page(
         "Tabs, the Zen way",
         "Vertical tabs in a sidebar, pinned sites in a quick grid, and spaces for each part of your life.",
         listOf(
-            Feature(Icons.Outlined.Layers, "Workspaces, swipe to switch"),
-            Feature(Icons.Outlined.PushPin, "Pinned tabs in every workspace"),
-            Feature(Icons.Outlined.Swipe, "Swipe the address bar to change tabs"),
+            Feature(AppIcons.Layers, "Workspaces, swipe to switch"),
+            Feature(AppIcons.PushPin, "Pinned tabs in every workspace"),
+            Feature(AppIcons.Swipe, "Swipe the address bar to change tabs"),
         ),
     ) { TabsArt() },
     Page(
         "Keep the music going",
         "YouTube, YouTube Music and other sites keep playing when you leave Zuno, with lock screen controls.",
         listOf(
-            Feature(Icons.Outlined.Headphones, "Background play"),
-            Feature(Icons.Outlined.Notifications, "Media controls in notifications"),
+            Feature(AppIcons.Headphones, "Background play"),
+            Feature(AppIcons.Notifications, "Media controls in notifications"),
         ),
     ) { PlayArt() },
 )
@@ -168,7 +156,7 @@ fun Onboarding(settings: BrowserSettings, onUpdate: ((BrowserSettings) -> Browse
             ) {
                 AnimatedContent(last, transitionSpec = { (fadeIn(tween(200)) + scaleIn(spring(dampingRatio = .6f))) togetherWith fadeOut(tween(120)) }, label = "cta") { isLast ->
                     if (isLast) Text("Start browsing", style = MaterialTheme.typography.titleMediumEmphasized, color = cs.onPrimary, maxLines = 1)
-                    else Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = cs.onPrimary, modifier = Modifier.size(28.dp))
+                    else Icon(AppIcons.ArrowForward, null, tint = cs.onPrimary, modifier = Modifier.size(28.dp))
                 }
             }
         }
@@ -259,7 +247,7 @@ private fun SetupPage(settings: BrowserSettings, onUpdate: ((BrowserSettings) ->
                         .elasticClickable { onUpdate { it.copy(searchEngine = e) } }.padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (on) { Icon(Icons.Rounded.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+                    if (on) { Icon(AppIcons.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
                     Text(e.label, style = MaterialTheme.typography.labelLargeEmphasized, color = if (on) cs.onPrimary else cs.onSurface)
                 }
             }
@@ -267,10 +255,10 @@ private fun SetupPage(settings: BrowserSettings, onUpdate: ((BrowserSettings) ->
 
         SectionLabel("Basics")
         val rows = listOf(
-            Triple(Icons.Outlined.Shield, "Block ads and trackers", settings.adBlock) to { v: Boolean -> onUpdate { it.copy(adBlock = v) } },
-            Triple(Icons.Outlined.Cookie, "Reject cookie banners", settings.cookieBanners) to { v: Boolean -> onUpdate { it.copy(cookieBanners = v) } },
-            Triple(Icons.Outlined.Headphones, "Background play", settings.backgroundPlay) to { v: Boolean -> onUpdate { it.copy(backgroundPlay = v) } },
-            Triple(Icons.Outlined.UnfoldLess, "Compact mode", settings.compactMode) to { v: Boolean -> onUpdate { it.copy(compactMode = v) } },
+            Triple(AppIcons.Shield, "Block ads and trackers", settings.adBlock) to { v: Boolean -> onUpdate { it.copy(adBlock = v) } },
+            Triple(AppIcons.Cookie, "Reject cookie banners", settings.cookieBanners) to { v: Boolean -> onUpdate { it.copy(cookieBanners = v) } },
+            Triple(AppIcons.Headphones, "Background play", settings.backgroundPlay) to { v: Boolean -> onUpdate { it.copy(backgroundPlay = v) } },
+            Triple(AppIcons.UnfoldLess, "Compact mode", settings.compactMode) to { v: Boolean -> onUpdate { it.copy(compactMode = v) } },
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             rows.forEachIndexed { i, (r, set) ->
@@ -318,7 +306,7 @@ private fun Segment(label: String, selected: Boolean, i: Int, count: Int, modifi
         modifier.height(46.dp).clip(shape).background(bg).luminousElasticClickable(shape = shape, maxStretchPercent = .05f, onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) { Icon(Icons.Rounded.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
+        if (selected) { Icon(AppIcons.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }
         Text(label, style = MaterialTheme.typography.labelLargeEmphasized, color = if (selected) cs.onPrimary else cs.onSurface)
     }
 }

@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -24,22 +26,6 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Fingerprint
-import androidx.compose.material.icons.outlined.Http
-import androidx.compose.material.icons.outlined.Https
-import androidx.compose.material.icons.outlined.ReportProblem
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -87,7 +73,7 @@ fun ShieldCard(store: BrowserStore, tab: Tab, shieldOn: Boolean, onToggle: () ->
         Box(
             Modifier.size(46.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(if (protectedHere) cs.tertiary else cs.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Shield, null, tint = if (protectedHere) cs.onTertiary else cs.onSurfaceVariant) }
+        ) { Icon(AppIcons.Shield, null, tint = if (protectedHere) cs.onTertiary else cs.onSurfaceVariant) }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             val fg = if (protectedHere) cs.onTertiaryContainer else cs.onSurface
@@ -143,10 +129,10 @@ fun SiteInfoSheet(
                 ) {
                     Icon(
                         when (state) {
-                            ConnState.SECURE -> Icons.Rounded.Lock
-                            ConnState.INSECURE -> Icons.Rounded.LockOpen
-                            ConnState.LOCAL -> Icons.Outlined.Http
-                            else -> Icons.Rounded.Warning
+                            ConnState.SECURE -> AppIcons.Lock
+                            ConnState.INSECURE -> AppIcons.LockOpen
+                            ConnState.LOCAL -> AppIcons.Http
+                            else -> AppIcons.Warning
                         },
                         null, tint = badgeFg, modifier = Modifier.size(26.dp),
                     )
@@ -164,12 +150,12 @@ fun SiteInfoSheet(
 
             // Connection details.
             SheetGroup {
-                InfoLine(if (isHttps) Icons.Outlined.Https else Icons.Outlined.Http, "Connection", state.detail)
+                InfoLine(if (isHttps) AppIcons.Https else AppIcons.Http, "Connection", state.detail)
                 if (sec != null && isHttps) {
                     if (sec.mixedActive == SecurityInformation.CONTENT_LOADED || sec.mixedPassive == SecurityInformation.CONTENT_LOADED) {
                         SettingsDivider()
                         InfoLine(
-                            Icons.Outlined.ReportProblem, "Insecure content",
+                            AppIcons.ReportProblem, "Insecure content",
                             if (sec.mixedActive == SecurityInformation.CONTENT_LOADED) "Scripts or frames on this page load over HTTP"
                             else "Some images or media load over HTTP",
                         )
@@ -178,7 +164,7 @@ fun SiteInfoSheet(
                     if (cert != null) {
                         SettingsDivider()
                         InfoLine(
-                            Icons.Outlined.VerifiedUser, "Verified by",
+                            AppIcons.ShieldCheck, "Verified by",
                             dnField(cert.issuerX500Principal.name, "O") ?: dnField(cert.issuerX500Principal.name, "CN") ?: "Unknown issuer",
                         )
                         SettingsDivider()
@@ -187,7 +173,7 @@ fun SiteInfoSheet(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            SettingIcon(Icons.Outlined.Badge)
+                            SettingIcon(AppIcons.Badge)
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text("Certificate", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
@@ -196,7 +182,7 @@ fun SiteInfoSheet(
                                     style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
                                 )
                             }
-                            Icon(if (showCert) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (showCert) "Hide details" else "Show details", tint = cs.onSurfaceVariant)
+                            Icon(if (showCert) AppIcons.ExpandLess else AppIcons.ExpandMore, if (showCert) "Hide details" else "Show details", tint = cs.onSurfaceVariant)
                         }
                         AnimatedVisibility(
                             showCert,
@@ -210,7 +196,7 @@ fun SiteInfoSheet(
             if (!tab.isBlank) ShieldCard(store, tab, shieldOn, onToggleShield)
 
             SheetGroup {
-                SheetRow(Icons.Outlined.DeleteSweep, "Clear cookies and site data", "Signs you out of ${tab.host.ifBlank { "this site" }}") {
+                SheetRow(AppIcons.DeleteSweep, "Clear cookies and site data", "Signs you out of ${tab.host.ifBlank { "this site" }}") {
                     val host = tab.host
                     if (host.isNotBlank()) GeckoEngine.clearSiteData(host) {
                         store.message("Cleared data for $host")
@@ -219,7 +205,7 @@ fun SiteInfoSheet(
                     onDismiss()
                 }
                 SettingsDivider()
-                SheetRow(Icons.Outlined.Settings, "Shield and privacy settings") { onSettings() }
+                SheetRow(AppIcons.Settings, "Shield and privacy settings") { onSettings() }
             }
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             Spacer(Modifier.height(8.dp))
@@ -243,12 +229,12 @@ private fun CertificateDetails(cert: X509Certificate) {
         CertField("Expires", df.format(cert.notAfter) + if (expired) "  (expired)" else "", warn = expired)
         CertField("SHA-256", sha256(cert), mono = true)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Fingerprint, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.Fingerprint, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("Serial ${cert.serialNumber.toString(16).uppercase()}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.CalendarMonth, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.CalendarMonth, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("${cert.sigAlgName} · v${cert.version}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }

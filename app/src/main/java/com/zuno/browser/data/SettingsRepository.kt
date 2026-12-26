@@ -1,9 +1,11 @@
 package com.zuno.browser.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -15,7 +17,13 @@ import com.zuno.browser.ui.theme.ThemeSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.dataStore by preferencesDataStore("zuno_settings")
+// A settings file damaged by a kill mid-write (the OS reclaims idle apps) must not crash every
+// launch: fall back to defaults and let the app open. replaceFileCorruptionHandler swaps the
+// bad file out instead of rethrowing CorruptionException on each read.
+private val Context.dataStore by preferencesDataStore(
+    "zuno_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 enum class SearchEngine(val label: String, val template: String, val suggestTemplate: String? = null) {
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s", "https://duckduckgo.com/ac/?q=%s&type=list"),

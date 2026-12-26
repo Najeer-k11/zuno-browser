@@ -14,8 +14,9 @@ data class Workspace(val id: String, val name: String, val icon: String) {
 
     companion object {
         fun fromJson(o: JSONObject) = Workspace(
-            o.getString("id"),
-            o.getString("name"),
+            // Tolerant of older/damaged entries: one bad row must not abort the whole load.
+            o.optString("id").ifBlank { UUID.randomUUID().toString() },
+            o.optString("name").ifBlank { "Personal" },
             o.optString("icon").ifBlank { legacyIcon(o.optString("name")) },
         )
         fun new(name: String, icon: String) = Workspace(UUID.randomUUID().toString(), name, icon)
@@ -81,6 +82,8 @@ class Tab(
     var readerPort: org.mozilla.geckoview.WebExtension.Port? = null
     /** Live port to the tab's login content script (autofill commands), or null. */
     var loginPort: org.mozilla.geckoview.WebExtension.Port? = null
+    /** Page theme color (ARGB) reported by Shield for status-bar tinting; null = app theme. Not persisted. */
+    var themeColor by mutableStateOf<Int?>(null)
     /** Showing the homepage "behind" its first page (after pressing back), like Chrome's new-tab page. */
     var showHome by mutableStateOf(false)
 
@@ -104,8 +107,8 @@ class Tab(
 
     companion object {
         fun fromJson(o: JSONObject) = Tab(
-            id = o.getString("id"),
-            workspaceId = o.getString("ws"),
+            id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+            workspaceId = o.optString("ws"),
             url = o.optString("url"),
             title = o.optString("title"),
             pinned = o.optBoolean("pinned"),
@@ -136,7 +139,7 @@ data class HistoryEntry(val url: String, val title: String, val time: Long) {
     fun toJson(): JSONObject = JSONObject().put("u", url).put("t", title).put("ts", time)
 
     companion object {
-        fun fromJson(o: JSONObject) = HistoryEntry(o.getString("u"), o.optString("t"), o.optLong("ts"))
+        fun fromJson(o: JSONObject) = HistoryEntry(requireUrl(o), o.optString("t"), o.optLong("ts"))
     }
 }
 
@@ -154,7 +157,7 @@ data class BookmarkEntry(
     companion object {
         fun fromJson(o: JSONObject) = BookmarkEntry(
             id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
-            url = o.getString("u"),
+            url = requireUrl(o),
             title = o.optString("t"),
             folder = o.optString("f").ifBlank { "Bookmarks" },
             created = o.optLong("ts"),
@@ -174,7 +177,7 @@ data class ShortcutEntry(
         fun fromJson(o: JSONObject) = ShortcutEntry(
             id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
             title = o.optString("t"),
-            url = o.getString("u"),
+            url = requireUrl(o),
         )
     }
 }
@@ -194,7 +197,7 @@ data class ClosedTab(
 
     companion object {
         fun fromJson(o: JSONObject) = ClosedTab(
-            url = o.getString("u"),
+            url = requireUrl(o),
             title = o.optString("t"),
             workspaceId = o.optString("ws"),
             essential = o.optBoolean("ess"),
@@ -234,3 +237,6 @@ fun resolveInput(input: String, search: (String) -> String): String {
     if (HOSTLIKE.matches(t) || IPLIKE.matches(t)) return "https://$t"
     return search(t)
 }
+
+/** A row without a URL is damaged: throw so the per-entry guard in the loader skips it. */
+private fun requireUrl(o: JSONObject): String = o.optString("u").ifBlank { throw org.json.JSONException("entry has no url") }

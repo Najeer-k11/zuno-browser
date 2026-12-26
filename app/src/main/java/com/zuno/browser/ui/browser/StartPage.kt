@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,12 +24,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -94,7 +90,7 @@ fun StartPage(
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Search, null, tint = cs.primary)
+            Icon(AppIcons.Search, null, tint = cs.primary)
             Spacer(Modifier.width(12.dp))
             Text("Search or type a URL", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
         }
@@ -175,7 +171,7 @@ fun StartPage(
                                     Box(
                                         Modifier.size(44.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.primaryContainer),
                                         contentAlignment = Alignment.Center,
-                                    ) { Icon(Icons.Rounded.Add, null, tint = cs.onPrimaryContainer) }
+                                    ) { Icon(AppIcons.Add, null, tint = cs.onPrimaryContainer) }
                                     Spacer(Modifier.height(8.dp))
                                     Text(
                                         "Add shortcut", style = MaterialTheme.typography.labelMediumEmphasized, color = cs.onSurface,
@@ -199,7 +195,7 @@ fun StartPage(
             Box(
                 Modifier.size(48.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(if (shieldOn) cs.tertiary else cs.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Shield, null, tint = if (shieldOn) cs.onTertiary else cs.onSurfaceVariant) }
+            ) { Icon(AppIcons.Shield, null, tint = if (shieldOn) cs.onTertiary else cs.onSurfaceVariant) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -239,7 +235,7 @@ private fun ShortcutDialog(
     var url by remember(existing?.id) { mutableStateOf(existing?.url.orEmpty()) }
     com.zuno.browser.ui.ExpressiveDialog(
         onDismiss = onDismiss,
-        icon = if (existing == null) Icons.Rounded.Add else Icons.Outlined.Edit,
+        icon = if (existing == null) AppIcons.Add else AppIcons.Edit,
         title = if (existing == null) "Add shortcut" else "Edit shortcut",
         text = "A tile on your start page. Pinned tabs stay in the sidebar; shortcuts are just links.",
         confirmLabel = "Save",
@@ -270,7 +266,7 @@ private fun ShortcutDialog(
                     Modifier.fillMaxWidth(),
                     container = cs.errorContainer,
                     content = cs.onErrorContainer,
-                    icon = Icons.Rounded.Delete,
+                    icon = AppIcons.Delete,
                 )
             }
         }
@@ -326,7 +322,7 @@ private fun PrivateStart(store: BrowserStore, onSearch: () -> Unit) {
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.Search, null, tint = cs.primary)
+            Icon(AppIcons.Search, null, tint = cs.primary)
             Spacer(Modifier.width(12.dp))
             Text("Search privately", style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
         }

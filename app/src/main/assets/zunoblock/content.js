@@ -57,6 +57,82 @@ window.addEventListener("touchend", (e) => {
 }, { passive: true });
 window.addEventListener("touchcancel", () => { pullStartY = null; }, { passive: true });
 
+
+/* Page theme color for the system status bar: the site's <meta name="theme-color"> when
+ * present (media-matched), else the html/body background. Reported on load and whenever
+ * a page swaps its meta at runtime. */
+let lastTheme = undefined;
+function normalizeColor(raw) {
+  if (!raw) return null;
+  const css = String(raw).trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3,8})$/.exec(css);
+  if (hex) {
+    let h = hex[1];
+    if (h.length === 3 || h.length === 4) h = h.split("").map((c) => c + c).join("");
+    if (h.length === 8) h = h.slice(0, 6);
+    return h.length === 6 ? "#" + h : null;
+  }
+  const rgb = /^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?\)/.exec(css);
+  if (rgb) {
+    if (rgb[4] !== undefined && parseFloat(rgb[4]) < 0.05) return null;
+    return "#" + [rgb[1], rgb[2], rgb[3]].map((n) => (+n).toString(16).padStart(2, "0")).join("");
+  }
+  try {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.fillStyle = "#000000";
+    ctx.fillStyle = css;
+    if (ctx.fillStyle !== "#000000") return normalizeColor(ctx.fillStyle);
+  } catch (e) { /* fall through */ }
+  return null;
+}
+function pageThemeColor() {
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  for (const m of metas) {
+    const media = m.getAttribute("media");
+    if (media && !window.matchMedia(media).matches) continue;
+    const hex = normalizeColor(m.getAttribute("content"));
+    if (hex) return hex;
+  }
+  for (const el of [document.documentElement, document.body]) {
+    if (!el) continue;
+    const bg = normalizeColor(getComputedStyle(el).backgroundColor);
+    if (bg) return bg;
+  }
+  return null;
+}
+function reportTheme(force) {
+  let color = null;
+  try { color = pageThemeColor(); } catch (e) { return; }
+  // force: the app clears the tint on every page start, so load/pageshow (incl. back-forward
+  // cache restores, where this script's state survives) must resend even an unchanged color.
+  if (color === lastTheme && !force) return;
+  lastTheme = color;
+  browser.runtime.sendNativeMessage("zunoshield", { type: "theme", color, url: location.href }).catch(() => {});
+}
+// Coalesce DOM churn: SPAs mutate constantly, and each check runs getComputedStyle.
+let themeTimer = 0;
+function scheduleTheme() {
+  if (themeTimer) return;
+  themeTimer = setTimeout(() => { themeTimer = 0; reportTheme(false); }, 300);
+}
+reportTheme(false);
+document.addEventListener("DOMContentLoaded", () => reportTheme(false), { once: true });
+window.addEventListener("load", () => reportTheme(true), { once: true });
+window.addEventListener("pageshow", (e) => { if (e.persisted) reportTheme(true); });
+if (document.documentElement) {
+  // Only what can change the result: <meta theme-color> swaps (head subtree) and
+  // class/style flips on <html>/<body> (dark-mode toggles) — not every DOM mutation.
+  const themeObserver = new MutationObserver(scheduleTheme);
+  const watchRoot = (el) => themeObserver.observe(el, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+  watchRoot(document.documentElement);
+  const watchHead = () => {
+    if (document.head) themeObserver.observe(document.head, { subtree: true, childList: true, attributes: true, attributeFilter: ["content", "media"] });
+    if (document.body) watchRoot(document.body);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watchHead, { once: true });
+  else watchHead();
+}
+
 browser.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "count") report(msg.count);
   if (msg && msg.type === "pull-refresh-config") pullRefreshEnabled = !!msg.enabled;

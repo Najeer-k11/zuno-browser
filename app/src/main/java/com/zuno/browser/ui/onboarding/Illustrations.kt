@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.onboarding
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -25,11 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -128,12 +125,12 @@ fun ShieldArt() {
         Box(
             Modifier.size(112.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }.clip(MaterialShapes.SoftBurst.toShape()).background(cs.tertiary),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Shield, null, tint = cs.onTertiary, modifier = Modifier.size(52.dp)) }
+        ) { Icon(AppIcons.Shield, null, tint = cs.onTertiary, modifier = Modifier.size(52.dp)) }
         Row(
             Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(16.dp)).background(cs.surfaceContainerHighest).padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Block, null, tint = cs.tertiary, modifier = Modifier.size(16.dp))
+            Icon(AppIcons.Block, null, tint = cs.tertiary, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("${count.toInt()} blocked", style = MaterialTheme.typography.labelLargeEmphasized, color = cs.onSurface)
         }
@@ -225,7 +222,7 @@ fun PlayArt() {
         repeat(3) { i ->
             val p = (float + i / 3f) % 1f
             Icon(
-                Icons.Rounded.MusicNote, null, tint = cs.tertiary,
+                AppIcons.MusicNote, null, tint = cs.tertiary,
                 modifier = Modifier.offset(x = (-70 + i * 70).dp, y = (60 - p * 150).dp).size((22 + i * 4).dp).graphicsLayer { alpha = 1f - p; rotationZ = -15f + p * 30f },
             )
         }
@@ -246,7 +243,7 @@ fun PlayArt() {
             }
             Spacer(Modifier.width(10.dp))
             Box(Modifier.size(30.dp).clip(CircleShape).background(cs.primary), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Pause, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp))
+                Icon(AppIcons.Pause, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp))
             }
         }
     }

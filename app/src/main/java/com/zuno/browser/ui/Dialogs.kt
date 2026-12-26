@@ -31,9 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -252,7 +249,7 @@ private fun ChoiceRow(title: String, subtitle: String?, selected: Boolean, shape
             Modifier.size(30.dp).graphicsLayer { scaleX = checkScale; scaleY = checkScale; rotationZ = checkRot }
                 .clip(MaterialShapes.Cookie9Sided.toShape()).background(cs.primary),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp)) }
+        ) { Icon(AppIcons.Check, null, tint = cs.onPrimary, modifier = Modifier.size(18.dp)) }
     }
 }
 
@@ -286,7 +283,7 @@ fun PalettePickerRow(dark: Boolean, dynamic: Boolean, selected: Palette, onDynam
             Box(
                 Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Palette, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(21.dp)) }
+            ) { Icon(AppIcons.Palette, null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(21.dp)) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text("Colour theme", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -338,7 +335,7 @@ private fun PaletteChip(name: String, a: Color, b: Color, c: Color, selected: Bo
                 Modifier.size(20.dp).graphicsLayer { scaleX = checkScale; scaleY = checkScale }
                     .clip(CircleShape).background(cs.surface),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Check, null, tint = cs.onSurface, modifier = Modifier.size(14.dp)) }
+            ) { Icon(AppIcons.Check, null, tint = cs.onSurface, modifier = Modifier.size(14.dp)) }
         }
         Spacer(Modifier.height(4.dp))
         Text(

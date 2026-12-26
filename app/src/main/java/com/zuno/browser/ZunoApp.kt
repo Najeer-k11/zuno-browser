@@ -1,6 +1,7 @@
 package com.zuno.browser
 
 import android.app.Application
+import android.util.Log
 import com.zuno.browser.browser.BrowserStore
 import com.zuno.browser.data.BrowserSettings
 import com.zuno.browser.data.SettingsRepository
@@ -32,17 +33,36 @@ class ZunoApp : Application() {
         com.zuno.browser.media.MediaHub.init(this)
         // Settings are tiny; reading them synchronously once avoids a flash of wrong theme and
         // lets the runtime start with the right privacy settings.
-        val initial = runBlocking { repo.settings.first() }
+        // Cold start after days away is exactly when this read matters most: if the file is
+        // unreadable (damaged by a kill mid-write, disk hiccup), start on defaults instead of
+        // crashing Application.onCreate — which would loop on every launch until storage is cleared.
+        val initial = runBlocking {
+            runCatching { repo.settings.first() }
+                .onFailure { Log.w(TAG, "settings unreadable at startup, using defaults", it) }
+                .getOrDefault(BrowserSettings())
+        }
         settings = repo.settings.stateIn(appScope, SharingStarted.Eagerly, initial)
         GeckoEngine.init(this, initial)
         store = BrowserStore(this, repo)
         store.updateSettings(initial)
         appScope.launch {
-            settings.collect { s ->
-                GeckoEngine.apply(s)
-                store.updateSettings(s)
+            try {
+                settings.collect { s ->
+                    GeckoEngine.apply(s)
+                    store.updateSettings(s)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // e.g. DataStore hits an IO error on a later read: keep running on the last
+                // values rather than taking the process down.
+                Log.w(TAG, "settings stream failed, keeping startup values", e)
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "ZunoApp"
     }
 
     private fun currentProcess(): String =

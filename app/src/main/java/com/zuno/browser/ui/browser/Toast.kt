@@ -1,5 +1,7 @@
 package com.zuno.browser.ui.browser
 
+import com.zuno.browser.ui.AppIcons
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -13,13 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -104,11 +99,11 @@ private fun isErrorMessage(m: String): Boolean {
 private fun toastIcon(m: String): ImageVector {
     val s = m.lowercase()
     return when {
-        isErrorMessage(m) -> Icons.Outlined.ErrorOutline
-        s.contains("copied") -> Icons.Outlined.ContentCopy
-        s.contains("block") || s.contains("shield") -> Icons.Outlined.Shield
-        s.contains("download") || s.startsWith("saved") -> Icons.Outlined.Download
-        s.contains("install") || s.contains("ublock") || s.contains("extension") -> Icons.Outlined.Extension
-        else -> Icons.Outlined.Info
+        isErrorMessage(m) -> AppIcons.ErrorOutline
+        s.contains("copied") -> AppIcons.ContentCopy
+        s.contains("block") || s.contains("shield") -> AppIcons.Shield
+        s.contains("download") || s.startsWith("saved") -> AppIcons.Download
+        s.contains("install") || s.contains("ublock") || s.contains("extension") -> AppIcons.Extension
+        else -> AppIcons.Info
     }
 }
